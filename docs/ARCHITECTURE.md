@@ -86,12 +86,12 @@ Tuân thủ nghiêm ngặt yêu cầu đề tài học thuật về độ tin c�
 ### 3.3 Cơ Chế Giám Sát SLA (SLA Monitoring & Worker)
 - Khi ticket được tạo, hệ thống nạp chính sách SLA tương ứng với mức ưu tiên `P1`–`P4`.
 - Tự động tính toán và lưu `response_deadline_at` (hạn phản hồi) và `resolution_deadline_at` (hạn giải quyết).
-- **Background Worker (`worker:sla`)**:
-  - Chạy theo chu kỳ định cấu hình (mặc định 60 giây).
+- **Background Worker (`start:with-sla` hoặc `worker:sla`)**:
+  - Quét theo trang, nghỉ 1 giây giữa các trang và 60 giây giữa các vòng. Lỗi quét được thử lại với thời gian chờ tăng dần đến 60 giây.
   - Quét hạn phản hồi và giải quyết; nếu đã hoàn thành sau hạn, vẫn ghi nhận vi phạm.
   - Tạo thông báo `SLA_BREACH` trong bảng `notifications` cho IT Agent và Admin đang hoạt động.
   - Khóa hàng ticket và dùng `deduplication_key = 'sla:{ticketId}:{response|resolution}:{recipientId}'` để ngăn trùng cảnh báo.
-  - Trên Windows, `server/scripts/superviseWorkers.ps1` theo dõi PID, tự khởi động lại worker lỗi và ngăn hai supervisor qua mutex. Ba lần quét lỗi liên tiếp khiến worker thoát để supervisor hồi phục.
+  - `start:with-sla` khởi chạy worker sau khi Express mở cổng và chờ lượt quét đang chạy trước khi đóng pool MySQL. Windows supervisor theo dõi PID, khởi động lại tiến trình đã thoát và dùng mutex để ngăn hai supervisor cùng chạy.
 - **Email outbox (`worker:email`)**: Notification và hàng `email_outbox` được thêm trong cùng MySQL transaction. Worker claim bằng row lock/lease và retry có backoff; chỉ khởi chạy khi SMTP được chủ dự án cấu hình. Test không gửi email thật.
 - **ACK/Analytics**: ACK lưu riêng tại `tickets.acknowledged_at`; MTTA dùng ACK, first-response dùng phản hồi public, MTTR dùng RESOLVED. Deadline và `priority_evidence` được chụp tại lúc tạo ticket.
 - **Thời gian**: Mỗi kết nối Knex đặt MySQL session UTC để `CURRENT_TIMESTAMP` và `mysql2` nhất quán.

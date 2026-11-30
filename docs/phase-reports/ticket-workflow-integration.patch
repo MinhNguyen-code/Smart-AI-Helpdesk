@@ -1,0 +1,432 @@
+diff --git a/server/src/modules/ticketRoutes.js b/server/src/modules/ticketRoutes.js
+index f836dac..fc93791 100644
+--- a/server/src/modules/ticketRoutes.js
++++ b/server/src/modules/ticketRoutes.js
+@@ -6,10 +6,17 @@ import multer from 'multer';
+ import config from '../config/index.js';
+ import { db } from '../db/index.js';
+ import { requireAuth } from '../middleware/authMiddleware.js';
+-import { classifyPriority, calculateDeadlines, assertStatusTransition } from './ticketPolicy.js';
++import { classifyPriority, calculateDeadlines } from './ticketPolicy.js';
+ import { createNotifications } from './notificationService.js';
++import { createTicketWorkflow } from './ticketWorkflow/ticketWorkflowService.js';
++import { isActiveUser, workflowError } from './ticketWorkflow/ticketWorkflowPolicy.js';
++import { canReadInternal, presentWorkflowTicket, publicTicketFields, workflowTicketQuery, workflowHistoryQuery } from './ticketWorkflow/ticketWorkflowRead.js';
+ 
+ const router = Router();
++// Keep false until owners approve the state amendment and MySQL rollout.
++const options = { fiveStates: false };
++const mutateTicket = createTicketWorkflow(db, options);
++const present = (user, ticket) => presentWorkflowTicket(user, ticket, options);
+ const handle = action => (req, res, next) => Promise.resolve(action(req, res)).catch(next);
+ function fail(statusCode, message) { throw Object.assign(new Error(message), { statusCode }); }
+ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.upload.maxFileSizeBytes, files: 1 },
+@@ -26,14 +33,10 @@ function detectedType(bytes) {
+   if (bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
+   return null;
+ }
+-function ticketQuery(database, user) {
+-  const query = database('tickets');
+-  return user.role === 'END_USER' ? query.where('reporter_id', user.id) : query;
+-}
+ async function currentUser(req, res, next) {
+   try {
+     const user = await db('users').where({ id: req.session.user.id, is_active: true }).first();
+-    if (!user) return next(Object.assign(new Error('Account inactive'), { statusCode: 401 }));
++    if (!isActiveUser(user)) return next(workflowError(401, 'ACCOUNT_INACTIVE', 'Account inactive'));
+     req.user = user;
+     next();
+   } catch (error) { next(error); }
+@@ -47,89 +50,63 @@ router.get('/agents', handle(async (req, res) => {
+ router.get('/tickets', handle(async (req, res) => {
+   const page = Number(req.query.page || 1);
+   if (!Number.isSafeInteger(page) || page < 1) fail(400, 'Invalid page');
+-  const query = ticketQuery(db, req.user);
++  const query = workflowTicketQuery(db, req.user, req.query.scope);
+   if (req.query.search) query.where(builder => builder.where('title', 'like', `%${String(req.query.search).slice(0, 200)}%`).orWhere('ticket_code', req.query.search));
+   if (req.query.status) {
+-    if (!['OPEN', 'IN_PROGRESS', 'RESOLVED'].includes(req.query.status)) fail(400, 'Invalid status');
++    const statuses = ['OPEN', 'IN_PROGRESS', 'RESOLVED', ...(options.fiveStates ? ['PENDING_USER', 'CLOSED'] : [])];
++    if (!statuses.includes(req.query.status)) fail(400, 'Invalid status');
+     query.where('status', req.query.status);
+   }
+   const [{ count }] = await query.clone().count('* as count');
+   const items = await query.orderBy('id', 'desc').limit(30).offset((page - 1) * 30);
+   const reporters = await db('users').whereIn('id', [...new Set(items.map(item => item.reporter_id))]).select('id', 'full_name');
+   const names = new Map(reporters.map(user => [user.id, user.full_name]));
+-  res.json({ items: items.map(item => ({ ...item, reporter_name: names.get(item.reporter_id) })), total: Number(count), page, pageSize: 30 });
++  res.json({ items: items.map(item => present(req.user, { ...item, reporter_name: names.get(item.reporter_id) })), total: Number(count), page, pageSize: 30, workflow: true });
+ }));
+ router.post('/tickets', handle(async (req, res) => {
+-  const { title, description, impact, category_id: categoryId } = req.body;
+-  if (typeof title !== 'string' || !title.trim() || title.length > 255
+-      || typeof description !== 'string' || !description.trim() || description.length > 20000
+-      || !['individual', 'department', 'organization'].includes(impact)
+-      || !Number.isSafeInteger(categoryId) || categoryId < 1) fail(400, 'Invalid ticket fields');
+-  const ticket = await db.transaction(async trx => {
+-    if (!await trx('categories').where({ id: categoryId, is_active: true }).first()) fail(400, 'Invalid category');
+-    const rules = await trx('priority_rules').where({ is_active: true });
+-    const decision = classifyPriority({ title, description, impact }, rules);
+-    const policy = await trx('sla_policies').where({ priority: decision.priority, is_active: true }).first();
+-    if (!policy) fail(503, 'SLA policy unavailable');
+-    const deadlines = calculateDeadlines(new Date(), policy);
+-    const [id] = await trx('tickets').insert({ title: title.trim(), description: description.trim(), impact,
+-      category_id: categoryId, reporter_id: req.user.id, ticket_code: randomUUID().replaceAll('-', ''),
+-      priority: decision.priority, priority_reason: decision.reason, priority_evidence: JSON.stringify(decision.evidence), ...deadlines });
+-    await trx('ticket_history').insert({ ticket_id: id, actor_id: req.user.id, event_type: 'CREATED', new_value: 'OPEN' });
+-    const recipients = await trx('users').where({ is_active: true }).whereIn('role', ['ADMIN', 'IT_AGENT']);
+-    if (recipients.length) await createNotifications(trx, recipients.map(user => ({ recipient_id: user.id, ticket_id: id,
+-      notification_type: 'TICKET_CREATED', title: 'Yêu cầu hỗ trợ mới', message: title,
+-      deduplication_key: `created:${id}:${user.id}` })));
+-    await trx('audit_logs').insert({ actor_id: req.user.id, action: 'TICKET_CREATED', entity_type: 'ticket', entity_id: String(id) });
+-    return trx('tickets').where({ id }).first();
+-  });
+-  res.status(201).json(ticket);
++  const { actor, ticket, created } = await createWorkflowTicket(db, req.user.id, req.body);
++  res.status(created ? 201 : 200).json(present(actor, ticket));
+ }));
+ router.get('/tickets/:id', handle(async (req, res) => {
+-  const ticket = await ticketQuery(db, req.user).where('id', req.params.id).first();
+-  if (!ticket) fail(404, 'Ticket not found');
++  const ticket = await workflowTicketQuery(db, req.user).where('id', req.params.id).first();
++  if (!ticket) throw workflowError(404, 'TICKET_NOT_FOUND', 'Ticket not found');
+   const comments = db('ticket_comments as comment').leftJoin('users as author', 'author.id', 'comment.author_id')
+     .where('comment.ticket_id', ticket.id).select('comment.*', 'author.full_name as author_name');
+-  if (req.user.role === 'END_USER') comments.where('comment.visibility', 'public');
+-  const history = db('ticket_history as event').where('event.ticket_id', ticket.id).select('event.*');
+-  if (req.user.role === 'END_USER') {
+-    // A comment event includes its actor, timestamp and comment ID. Only expose it when
+-    // the referenced comment is public; orphaned comment events remain staff-only.
+-    history.where(builder => builder.whereNot('event.event_type', 'COMMENT_ADDED').orWhereExists(
+-      db('ticket_comments as visible_comment').select(db.raw('1'))
+-        .whereColumn('visible_comment.id', 'event.new_value')
+-        .where('visible_comment.ticket_id', ticket.id).where('visible_comment.visibility', 'public')));
+-  }
++  if (!canReadInternal(req.user, ticket)) comments.where('comment.visibility', 'public');
++  const history = workflowHistoryQuery(db, ticket, req.user);
+   const reporter = await db('users').where('id', ticket.reporter_id).select('full_name').first();
+   const assignee = ticket.assignee_id && await db('users').where('id', ticket.assignee_id).select('full_name').first();
+-  res.json({ ...ticket, reporter_name: reporter?.full_name, assignee_name: assignee?.full_name,
++  res.json({ ...present(req.user, ticket), reporter_name: reporter?.full_name, assignee_name: assignee?.full_name,
+     comments: await comments.orderBy('comment.id'), history: await history.orderBy('event.id'),
+     attachments: await db('ticket_attachments').where('ticket_id', ticket.id).select('id', 'original_filename', 'mime_type', 'size_bytes', 'created_at').orderBy('id') });
+ }));
+ router.post('/tickets/:id/attachments', uploadOne, handle(async (req, res) => {
+   if (!req.file || !req.file.buffer.length || detectedType(req.file.buffer) !== req.file.mimetype) fail(400, 'Invalid image');
+-  const ticket = await ticketQuery(db, req.user).where('id', req.params.id).first();
+-  if (!ticket) fail(404, 'Ticket not found');
+   const safeName = path.basename(req.file.originalname).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 255) || 'image';
+   const storedName = randomUUID();
+   const target = path.join(uploadRoot, storedName);
+-  await mkdir(uploadRoot, { recursive: true });
+-  const file = await open(target, 'wx', 0o600);
++  let created = false;
++  const version = /^[1-9]\d*$/.test(req.body?.version || '') ? Number(req.body.version) : NaN;
+   try {
+-    await file.writeFile(req.file.buffer);
+-    const attachment = await db.transaction(async trx => {
+-      const [id] = await trx('ticket_attachments').insert({ ticket_id: ticket.id, uploaded_by: req.user.id,
+-        original_filename: safeName, stored_filename: storedName, mime_type: req.file.mimetype, size_bytes: req.file.size });
+-      await trx('ticket_history').insert({ ticket_id: ticket.id, actor_id: req.user.id, event_type: 'ATTACHMENT_ADDED', new_value: String(id) });
+-      return trx('ticket_attachments').where({ id }).select('id', 'original_filename', 'mime_type', 'size_bytes', 'created_at').first();
+-    });
++    const { attachment } = await mutateTicket({ ticketId: Number(req.params.id), actorId: req.user.id,
++      version, operation: 'attach', input: req.body, storeAttachment: async (trx, ticketId, actorId) => {
++        await mkdir(uploadRoot, { recursive: true });
++        const file = await open(target, 'wx', 0o600);
++        created = true;
++        try { await file.writeFile(req.file.buffer); } finally { await file.close(); }
++        const [id] = await trx('ticket_attachments').insert({ ticket_id: ticketId, uploaded_by: actorId,
++          original_filename: safeName, stored_filename: storedName, mime_type: req.file.mimetype, size_bytes: req.file.size });
++        return trx('ticket_attachments').where({ id }).select('id', 'original_filename', 'mime_type', 'size_bytes', 'created_at').first();
++      } });
+     res.status(201).json(attachment);
+-  } catch (error) { await unlink(target).catch(() => {}); throw error; }
+-  finally { await file.close(); }
++  } catch (error) {
++    if (created) await unlink(target).catch(() => {});
++    throw error;
++  }
+ }));
+ router.get('/tickets/:id/attachments/:attachmentId', handle(async (req, res) => {
+-  const ticket = await ticketQuery(db, req.user).where('id', req.params.id).first();
+-  if (!ticket) fail(404, 'Ticket not found');
++  const ticket = await workflowTicketQuery(db, req.user).where('id', req.params.id).first();
++  if (!ticket) throw workflowError(404, 'TICKET_NOT_FOUND', 'Ticket not found');
+   const attachment = await db('ticket_attachments').where({ id: req.params.attachmentId, ticket_id: ticket.id }).first();
+   if (!attachment) fail(404, 'Attachment not found');
+   const file = await open(path.join(uploadRoot, attachment.stored_filename), 'r');
+@@ -141,88 +118,26 @@ router.get('/tickets/:id/attachments/:attachmentId', handle(async (req, res) =>
+   res.send(contents);
+ }));
+ router.get('/tickets/:id/comments', handle(async (req, res) => {
+-  const ticket = await ticketQuery(db, req.user).where('id', req.params.id).first();
+-  if (!ticket) fail(404, 'Ticket not found');
++  const ticket = await workflowTicketQuery(db, req.user).where('id', req.params.id).first();
++  if (!ticket) throw workflowError(404, 'TICKET_NOT_FOUND', 'Ticket not found');
+   const query = db('ticket_comments as comment').leftJoin('users as author', 'author.id', 'comment.author_id')
+     .where('comment.ticket_id', ticket.id).select('comment.*', 'author.full_name as author_name');
+-  if (req.user.role === 'END_USER') query.where('comment.visibility', 'public');
++  if (!canReadInternal(req.user, ticket)) query.where('comment.visibility', 'public');
+   res.json(await query.orderBy('comment.id'));
+ }));
+-router.post('/tickets/:id/comments', handle(async (req, res) => {
+-  const { message, visibility = 'public' } = req.body;
+-  if (typeof message !== 'string' || !message.trim() || message.length > 10000
+-      || !['public', 'internal'].includes(visibility)) fail(400, 'Invalid comment');
+-  if (visibility === 'internal' && req.user.role === 'END_USER') fail(403, 'Staff role required');
+-  const comment = await db.transaction(async trx => {
+-    const ticket = await ticketQuery(trx, req.user).where('id', req.params.id).forUpdate().first();
+-    if (!ticket) fail(404, 'Ticket not found');
+-    const [id] = await trx('ticket_comments').insert({ ticket_id: ticket.id, author_id: req.user.id, message: message.trim(), visibility });
+-    await trx('ticket_history').insert({ ticket_id: ticket.id, actor_id: req.user.id, event_type: 'COMMENT_ADDED', new_value: String(id) });
+-    if (req.user.role !== 'END_USER' && !ticket.first_response_at && visibility === 'public') {
+-      await trx('tickets').where({ id: ticket.id, first_response_at: null }).update({ first_response_at: new Date() });
+-    }
+-    const recipients = visibility === 'internal'
+-      ? [ticket.assignee_id].filter(id => id && id !== req.user.id)
+-      : [ticket.reporter_id, ticket.assignee_id].filter(id => id && id !== req.user.id);
+-    if (recipients.length) await createNotifications(trx, [...new Set(recipients)].map(id => ({
+-      recipient_id: id, ticket_id: ticket.id, notification_type: 'TICKET_REPLY', title: 'Phản hồi mới', message: `Ticket ${ticket.ticket_code} có phản hồi mới`,
+-      deduplication_key: `reply:${ticket.id}:${id}:${randomUUID()}`,
+-    })));
+-    return trx('ticket_comments').where({ id }).first();
++function command(operation) {
++  return handle(async (req, res) => {
++    const input = req.body ?? {};
++    const result = await mutateTicket({ ticketId: Number(req.params.id), actorId: req.user.id,
++      version: input.version, operation, input });
++    // Apply read policy after reloading the user on the next GET. The write response
++    // deliberately contains only non-protected ticket fields.
++    if (operation === 'comment') return res.status(201).json(result.comment);
++    res.json(publicTicketFields(result.ticket));
+   });
+-  res.status(201).json(comment);
+-}));
+-router.patch('/tickets/:id/assign', handle(async (req, res) => {
+-  if (!['ADMIN', 'IT_AGENT'].includes(req.user.role)) fail(403, 'Staff role required');
+-  const { assignee_id: assigneeId, version } = req.body;
+-  if (!Number.isSafeInteger(assigneeId) || !Number.isSafeInteger(version)) fail(400, 'Invalid assignment');
+-  if (req.user.role === 'IT_AGENT' && assigneeId !== req.user.id) fail(403, 'Agents may only accept their own assignment');
+-  const ticket = await db.transaction(async trx => {
+-    const assignee = await trx('users').where({ id: assigneeId, role: 'IT_AGENT', is_active: true }).first();
+-    if (!assignee) fail(400, 'Invalid assignee');
+-    const previous = await trx('tickets').where('id', req.params.id).forUpdate().first();
+-    if (!previous) fail(404, 'Ticket not found');
+-    if (previous.version !== version) fail(409, 'Ticket changed; refresh before retry');
+-    await trx('tickets').where('id', previous.id).update({ assignee_id: assigneeId, version: version + 1, updated_at: new Date() });
+-    await trx('ticket_history').insert({ ticket_id: previous.id, actor_id: req.user.id, event_type: 'ASSIGNED', old_value: previous.assignee_id && String(previous.assignee_id), new_value: String(assigneeId) });
+-    await createNotifications(trx, [{ recipient_id: assigneeId, ticket_id: previous.id, notification_type: 'ASSIGNED', title: 'Ticket được phân công', message: `Ticket ${previous.ticket_code}`, deduplication_key: `assign:${previous.id}:${version}` }]);
+-    return trx('tickets').where('id', previous.id).first();
+-  });
+-  res.json(ticket);
+-}));
+-router.post('/tickets/:id/acknowledge', handle(async (req, res) => {
+-  if (!['ADMIN', 'IT_AGENT'].includes(req.user.role)) fail(403, 'Staff role required');
+-  if (!Number.isSafeInteger(req.body?.version)) fail(400, 'Version required');
+-  const ticket = await db.transaction(async trx => {
+-    const previous = await trx('tickets').where('id', req.params.id).forUpdate().first();
+-    if (!previous) fail(404, 'Ticket not found');
+-    if (previous.version !== req.body.version) fail(409, 'Ticket changed; refresh before retry');
+-    if (previous.acknowledged_at || previous.status === 'RESOLVED') fail(409, 'Ticket cannot be acknowledged');
+-    const now = new Date();
+-    await trx('tickets').where('id', previous.id).update({ acknowledged_at: now,
+-      version: previous.version + 1, updated_at: now });
+-    await trx('ticket_history').insert({ ticket_id: previous.id, actor_id: req.user.id,
+-      event_type: 'ACKNOWLEDGED', new_value: now.toISOString() });
+-    await trx('audit_logs').insert({ actor_id: req.user.id, action: 'TICKET_ACKNOWLEDGED',
+-      entity_type: 'ticket', entity_id: String(previous.id) });
+-    return trx('tickets').where('id', previous.id).first();
+-  });
+-  res.json(ticket);
+-}));
+-router.patch('/tickets/:id/status', handle(async (req, res) => {
+-  if (!['ADMIN', 'IT_AGENT'].includes(req.user.role)) fail(403, 'Staff role required');
+-  if (!Number.isSafeInteger(req.body.version)) fail(400, 'Version required');
+-  const ticket = await db.transaction(async trx => {
+-    const previous = await trx('tickets').where('id', req.params.id).forUpdate().first();
+-    if (!previous) fail(404, 'Ticket not found');
+-    if (previous.version !== req.body.version) fail(409, 'Ticket changed; refresh before retry');
+-    assertStatusTransition(previous.status, req.body.status);
+-    const changes = { status: req.body.status, version: previous.version + 1, updated_at: new Date() };
+-    if (changes.status === 'RESOLVED') changes.resolved_at = new Date();
+-    await trx('tickets').where('id', previous.id).update(changes);
+-    await trx('ticket_history').insert({ ticket_id: previous.id, actor_id: req.user.id, event_type: 'STATUS_CHANGED', old_value: previous.status, new_value: changes.status });
+-    return trx('tickets').where('id', previous.id).first();
+-  });
+-  res.json(ticket);
+-}));
++}
++router.post('/tickets/:id/comments', command('comment'));
++router.patch('/tickets/:id/assign', command('assign'));
++router.post('/tickets/:id/acknowledge', command('acknowledge'));
++router.patch('/tickets/:id/status', command('status'));
+ export default router;
+diff --git a/server/src/modules/analyticsRoutes.js b/server/src/modules/analyticsRoutes.js
+index 766e2f7..9395e92 100644
+--- a/server/src/modules/analyticsRoutes.js
++++ b/server/src/modules/analyticsRoutes.js
+@@ -36,8 +36,8 @@ router.get('/analytics/summary', handle(async (req, res) => {
+     AVG(CASE WHEN acknowledged_at IS NOT NULL THEN TIMESTAMPDIFF(SECOND, created_at, acknowledged_at) END) AS mtta_seconds,
+     AVG(CASE WHEN first_response_at IS NOT NULL THEN TIMESTAMPDIFF(SECOND, created_at, first_response_at) END) AS first_response_seconds,
+     AVG(CASE WHEN resolved_at IS NOT NULL THEN TIMESTAMPDIFF(SECOND, created_at, resolved_at) END) AS mttr_seconds,
+-    SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END) AS sla_evaluated,
+-    SUM(CASE WHEN status = 'RESOLVED' AND first_response_at IS NOT NULL
++    SUM(CASE WHEN (status IN ('RESOLVED', 'CLOSED') OR resolved_at IS NOT NULL) THEN 1 ELSE 0 END) AS sla_evaluated,
++    SUM(CASE WHEN (status IN ('RESOLVED', 'CLOSED') OR resolved_at IS NOT NULL) AND first_response_at IS NOT NULL
+       AND first_response_at <= response_deadline_at AND resolved_at <= resolution_deadline_at
+       THEN 1 ELSE 0 END) AS sla_compliant`)).first();
+   const evaluated = Number(row.sla_evaluated || 0);
+diff --git a/server/tests/integration/ticketApi.test.js b/server/tests/integration/ticketApi.test.js
+index 9a7ca34..26c7d89 100644
+--- a/server/tests/integration/ticketApi.test.js
++++ b/server/tests/integration/ticketApi.test.js
+@@ -41,15 +41,25 @@ test('HTTP creates a classified ticket, enforces ownership and persists lifecycl
+     const admin = await fixture('ADMIN');
+     [categoryId] = await db('categories').insert({ name: unique });
+     [ruleId] = await db('priority_rules').insert({ keyword: unique, normalized_keyword: normalizePhrase(unique), priority: 'P2', is_active: true });
+-    const response = await request(app).post('/api/v1/tickets').set('Cookie', reporter)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique)
+-      .send({ title: `Sự cố toàn tổ chức ${unique}`, description: 'Integration test', impact: 'organization', category_id: categoryId });
+-    assert.equal(response.status, 201, JSON.stringify(response.body));
+-    ticketId = response.body.id;
++    const fields = { title: 'Sự cố toàn tổ chức ' + unique, description: 'Integration test', impact: 'organization', category_id: categoryId, request_id: randomUUID() };
++    const send = data => request(app).post('/api/v1/tickets').set('Cookie', reporter)
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send(data);
++    const pair = await Promise.all([send(fields), send(fields)]);
++    const response = pair.find(result => result.status === 201);
++    ticketId = response?.body.id;
++    assert.deepEqual(pair.map(result => result.status).sort(), [200, 201]);
++    assert.equal(pair.find(result => result.status === 200).body.id, ticketId);
++    const mismatch = await send({ ...fields, description: 'Different request' });
++    assert.equal(mismatch.status, 409);
++    assert.equal(mismatch.body.error.code, 'REQUEST_ID_REUSED');
++    const createdNotices = await db('notifications').where({ ticket_id: ticketId, notification_type: 'TICKET_CREATED', recipient_id: userIds[2] });
++    assert.equal(createdNotices.length, 1);
+     assert.equal(response.body.priority, 'P1');
+     assert.ok(response.body.response_deadline_at);
+-    assert.ok(JSON.stringify(response.body.priority_evidence).includes(String(ruleId)));
+-    const snapshot = { priority: response.body.priority, evidence: response.body.priority_evidence,
++    assert.equal(Object.hasOwn(response.body, 'priority_evidence'), false);
++    const adminDetail = await request(app).get('/api/v1/tickets/' + ticketId).set('Cookie', admin);
++    assert.ok(JSON.stringify(adminDetail.body.priority_evidence).includes(String(ruleId)));
++    const snapshot = { priority: response.body.priority, evidence: adminDetail.body.priority_evidence,
+       response: response.body.response_deadline_at, resolution: response.body.resolution_deadline_at };
+     originalPolicy = await db('sla_policies').where('priority', 'P1').first();
+     await db('priority_rules').where('id', ruleId).update({ priority: 'P4' });
+@@ -62,13 +72,13 @@ test('HTTP creates a classified ticket, enforces ownership and persists lifecycl
+       response: new Date(snapshot.response).toISOString(), resolution: new Date(snapshot.resolution).toISOString() });
+     const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==', 'base64');
+     const forbiddenUpload = await request(app).post(`/api/v1/tickets/${ticketId}/attachments`).set('Cookie', stranger)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).attach('file', image, { filename: 'proof.png', contentType: 'image/png' });
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).field('version', '1').attach('file', image, { filename: 'proof.png', contentType: 'image/png' });
+     assert.equal(forbiddenUpload.status, 404);
+     const invalidUpload = await request(app).post(`/api/v1/tickets/${ticketId}/attachments`).set('Cookie', reporter)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).attach('file', Buffer.from('not an image'), { filename: 'proof.png', contentType: 'image/png' });
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).field('version', '1').attach('file', Buffer.from('not an image'), { filename: 'proof.png', contentType: 'image/png' });
+     assert.equal(invalidUpload.status, 400);
+     const uploaded = await request(app).post(`/api/v1/tickets/${ticketId}/attachments`).set('Cookie', reporter)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).attach('file', image, { filename: 'proof.png', contentType: 'image/png' });
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).field('version', '1').attach('file', image, { filename: 'proof.png', contentType: 'image/png' });
+     assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+     const detail = await request(app).get(`/api/v1/tickets/${ticketId}`).set('Cookie', reporter);
+     assert.equal(detail.status, 200);
+@@ -87,47 +97,51 @@ test('HTTP creates a classified ticket, enforces ownership and persists lifecycl
+     assert.equal((await request(app).get(`/api/v1/tickets/${ticketId}`).set('Cookie', stranger)).status, 404);
+     assert.equal((await request(app).get(`/api/v1/tickets/${ticketId}/comments`).set('Cookie', stranger)).status, 404);
+     assert.equal((await request(app).post(`/api/v1/tickets/${ticketId}/comments`).set('Cookie', stranger)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ message: 'Should be denied' })).status, 404);
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ message: 'Should be denied', version: 2 })).status, 404);
+     assert.equal((await request(app).get(`/api/v1/tickets/${ticketId}`).set('Cookie', admin)).status, 200);
+     assert.equal((await request(app).get('/api/v1/tickets').set('Cookie', reporter)).body.items.some(item => item.id === ticketId), true);
+     assert.equal((await request(app).get('/api/v1/tickets').set('Cookie', stranger)).body.items.some(item => item.id === ticketId), false);
+     assert.equal((await request(app).get('/api/v1/agents').set('Cookie', reporter)).status, 403);
+     assert.equal((await request(app).patch(`/api/v1/tickets/${ticketId}/assign`).set('Cookie', reporter)
+       .set('Origin', config.clientUrl).set('X-CSRF-Token', unique)
+-      .send({ assignee_id: userIds[2], version: 1 })).status, 403);
++      .send({ assignee_id: userIds[2], version: 2 })).status, 403);
+     assert.equal((await request(app).patch(`/api/v1/tickets/${ticketId}/status`).set('Cookie', reporter)
+       .set('Origin', config.clientUrl).set('X-CSRF-Token', unique)
+-      .send({ status: 'IN_PROGRESS', version: 1 })).status, 403);
++      .send({ status: 'IN_PROGRESS', version: 2 })).status, 403);
+     assert.equal((await request(app).patch(`/api/v1/tickets/${ticketId}/assign`).set('Cookie', agent)
+       .set('Origin', config.clientUrl).set('X-CSRF-Token', unique)
+-      .send({ assignee_id: userIds[3], version: 1 })).status, 403);
++      .send({ assignee_id: userIds[3], version: 2 })).status, 403);
+     const agents = await request(app).get('/api/v1/agents').set('Cookie', agent);
+     assert.equal(agents.status, 200);
+     assert.ok(agents.body.some(person => person.id === userIds[2]));
+     const invalidTransition = await request(app).patch(`/api/v1/tickets/${ticketId}/status`).set('Cookie', admin)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ status: 'RESOLVED', version: 1 });
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ status: 'RESOLVED', version: 2 });
+     assert.equal(invalidTransition.status, 409);
+     assert.equal((await db('tickets').where('id', ticketId).first()).status, 'OPEN');
+     const internalDenied = await request(app).post(`/api/v1/tickets/${ticketId}/comments`).set('Cookie', reporter)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ message: 'Private', visibility: 'internal' });
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ message: 'Private', visibility: 'internal', version: 2 });
+     assert.equal(internalDenied.status, 403);
+     const deniedAck = await request(app).post(`/api/v1/tickets/${ticketId}/acknowledge`).set('Cookie', reporter)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 1 });
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 2 });
+     assert.equal(deniedAck.status, 403);
++    const assignment = await request(app).patch(`/api/v1/tickets/${ticketId}/assign`).set('Cookie', agent)
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ assignee_id: userIds[2], version: 2 });
++    assert.equal(assignment.status, 200);
++    assert.equal(assignment.body.assignee_id, userIds[2]);
+     const acknowledged = await request(app).post(`/api/v1/tickets/${ticketId}/acknowledge`).set('Cookie', agent)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 1 });
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 3 });
+     assert.equal(acknowledged.status, 200);
+     assert.ok(acknowledged.body.acknowledged_at);
+     assert.equal(acknowledged.body.first_response_at, null);
+     assert.equal((await request(app).post(`/api/v1/tickets/${ticketId}/acknowledge`).set('Cookie', agent)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 2 })).status, 409);
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 3 })).status, 409);
+     const reply = await request(app).post(`/api/v1/tickets/${ticketId}/comments`).set('Cookie', agent)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ message: 'Đang xử lý' });
++      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ message: 'Đang xử lý', version: 4 });
+     assert.equal(reply.status, 201);
+     assert.ok((await db('tickets').where('id', ticketId).first()).first_response_at);
+     const internal = await request(app).post(`/api/v1/tickets/${ticketId}/comments`).set('Cookie', agent)
+       .set('Origin', config.clientUrl).set('X-CSRF-Token', unique)
+-      .send({ message: `Internal ${unique}`, visibility: 'internal' });
++      .send({ message: `Internal ${unique}`, visibility: 'internal', version: 5 });
+     assert.equal(internal.status, 201);
+     const publicComments = await request(app).get(`/api/v1/tickets/${ticketId}/comments`).set('Cookie', reporter);
+     assert.equal(publicComments.status, 200);
+@@ -148,14 +162,10 @@ test('HTTP creates a classified ticket, enforces ownership and persists lifecycl
+       && event.new_value === String(reply.body.id)));
+     assert.ok(!ownerDetail.body.history.some(event => event.event_type === 'COMMENT_ADDED'
+       && event.new_value === String(internal.body.id)));
+-    const assignment = await request(app).patch(`/api/v1/tickets/${ticketId}/assign`).set('Cookie', agent)
+-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ assignee_id: userIds[2], version: 2 });
+-    assert.equal(assignment.status, 200);
+-    assert.equal(assignment.body.assignee_id, userIds[2]);
+-    assert.equal((await request(app).patch(`/api/v1/tickets/${ticketId}/status`).set('Cookie', agent).send({ status: 'IN_PROGRESS', version: 1 })).status, 403);
+-    for (const [version, status] of [[3, 'IN_PROGRESS'], [4, 'RESOLVED']]) {
++    assert.equal((await request(app).patch(`/api/v1/tickets/${ticketId}/status`).set('Cookie', agent).send({ status: 'IN_PROGRESS', version: 2 })).status, 403);
++    for (const [version, status] of [[6, 'IN_PROGRESS'], [7, 'RESOLVED']]) {
+       const changed = await request(app).patch(`/api/v1/tickets/${ticketId}/status`).set('Cookie', agent)
+-        .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ status, version });
++        .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ status, version, ...(status === 'RESOLVED' ? { message: 'Đã khôi phục hệ thống' } : {}) });
+       assert.equal(changed.status, 200);
+     }
+     assert.equal((await db('tickets').where('id', ticketId).first()).status, 'RESOLVED');
+diff --git a/server/src/workers/slaWorker.js b/server/src/workers/slaWorker.js
+index f383032..21a3263 100644
+--- a/server/src/workers/slaWorker.js
++++ b/server/src/workers/slaWorker.js
+@@ -9,7 +9,12 @@ export async function runSlaCheck(database = db, afterId = 0, now = new Date())
+     notified += await database.transaction(async trx => {
+       const ticket = await trx('tickets').where('id', candidate.id).forUpdate().first();
+       if (!ticket) return 0;
+-      const staff = await trx('users').where({ is_active: true }).whereIn('role', ['ADMIN', 'IT_AGENT']).select('id');
++      const staff = await trx('users').where({ is_active: true }).andWhere(scope => {
++        scope.where('role', 'ADMIN').orWhere(agents => {
++          agents.where('role', 'IT_AGENT');
++          if (ticket.assignee_id != null) agents.where('id', ticket.assignee_id);
++        });
++      }).select('id');
+       let count = 0;
+       for (const [kind, deadlineField, completedField] of [
+         ['response', 'response_deadline_at', 'first_response_at'],
