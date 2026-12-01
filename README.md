@@ -2,17 +2,17 @@
 
 > **Academic Research Focus**: Reliability Engineering in Networked User Systems & Error Prevention Strategies.
 
-Smart IT Helpdesk là hệ thống quản lý yêu cầu hỗ trợ sự cố tập trung cho môi trường làm việc và học tập số, tích hợp cơ chế tự động phân loại mức độ ưu tiên theo từ khóa (Rule-Based Priority Engine) và giám sát thời gian xử lý cam kết (SLA Monitoring).
+Smart IT Helpdesk là hệ thống quản lý yêu cầu hỗ trợ sự cố tập trung cho môi trường làm việc và học tập số, tích hợp động cơ phân loại mức độ ưu tiên tự động tiền định (**Auto-Triage v2**), phân tuyến chuyên môn đa nhóm kèm bóc tách nhiệm vụ phối hợp (**Specialty Routing & Subtasks**), trợ lý chẩn đoán bước 1 (**Smart IT Copilot**), phát hiện cụm sự cố diện rộng (**Outage Hotspot Detector**) và giám sát thời gian xử lý cam kết (**SLA Monitoring**).
 
 ---
 
 ## 1. Công nghệ Sử dụng (Tech Stack)
 
-- **Frontend**: React 18, Vite, Tailwind CSS, React Router DOM, Lucide React, Recharts.
-- **Backend**: Node.js, Express, Knex.js, mysql2.
-- **Database**: MySQL 8.x (`smart_it_helpdesk_new_dev`, `smart_it_helpdesk_new_test`); hai schema không có `new` là dữ liệu lịch sử ngoài phạm vi dự án.
-- **Authentication**: Google OpenID Connect / OAuth 2.0 Authorization Code Flow với PKCE và session lưu trữ server-side.
-- **Testing**: Node.js Test Runner / Vitest, React Testing Library, Supertest.
+- **Frontend**: React 18, Vite 7, Tailwind CSS, React Router DOM 7, Lucide React, Recharts, Three.js (lazy-loaded WebGL 3D hero).
+- **Backend**: Node.js (ESM), Express 4 (Layered Modular Monolith + Repository Pattern), Knex.js, mysql2.
+- **Database**: MySQL 8.x (`smart_it_helpdesk_new_dev`, `smart_it_helpdesk_new_test`, `smart_it_helpdesk_prod`); hai schema không có `new`/`prod` là dữ liệu lịch sử ngoài phạm vi dự án.
+- **Authentication**: Google OpenID Connect / OAuth 2.0 Authorization Code Flow với PKCE, state/nonce và session lưu trữ MySQL server-side.
+- **Testing**: Node.js Test Runner (`node --test`), Supertest, Vitest, React Testing Library, Playwright.
 
 ---
 
@@ -20,50 +20,64 @@ Smart IT Helpdesk là hệ thống quản lý yêu cầu hỗ trợ sự cố t�
 
 ```text
 D:\Smart IT Helpdesk
-├── src/                         # Frontend React + Vite
-│   ├── api/                     # API client gọi backend
-│   ├── components/              # Thành phần minh họa và giao diện hỗ trợ
-│   ├── features/                # Ticket, Rules, Dashboard, Notifications, Users và test giao diện
-│   └── styles/                  # Design tokens và CSS giao diện
-├── server/                      # Backend Express
+├── src/                               # Frontend React + Vite
+│   ├── api/                           # API client (credentials + CSRF token)
+│   ├── components/                    # AppShell, SmartCopilotWidget, SupportVisual (3D WebGL)
+│   ├── features/                      # Modules: auth, tickets, rules, routing, dashboard, notifications, users
+│   └── styles/                        # Design tokens, frosted-glass & login-refresh CSS
+├── server/                            # Backend Express (Layered Modular Monolith)
 │   ├── src/
-│   │   ├── config/              # Cấu hình môi trường & database
-│   │   ├── db/                  # Knex connection & query helpers
-│   │   ├── middleware/          # Auth, RBAC, error handling, rate limiting
-│   │   ├── modules/             # Auth, Tickets, Rules, SLA, Notifications, Analytics
-│   │   ├── workers/             # SLA breach detection worker
-│   │   └── app.js               # Express application entry
-│   ├── migrations/              # Database migration files (Knex)
-│   ├── seeds/                   # Dữ liệu tham chiếu (Rules, SLA policies, Categories)
-│   ├── scripts/                 # Lệnh vận hành và kiểm tra
-│   ├── tests/                   # Integration & unit tests
-│   └── private-uploads/         # Thư mục lưu trữ file đính kèm an toàn
-├── docs/                        # Tài liệu kỹ thuật dự án
-│   ├── PROJECT_SPEC.md          # Đặc tả yêu cầu & giải quyết mâu thuẫn
-│   ├── ARCHITECTURE.md          # Kiến trúc hệ thống
-│   ├── DATABASE_DESIGN.md       # Thiết kế CSDL & quan hệ
-│   ├── API_SPEC.md              # Đặc tả REST API
-│   ├── IMPLEMENTATION_PLAN.md   # Kế hoạch 7 ngày
-│   ├── TEST_PLAN.md             # Kế hoạch kiểm thử
-│   ├── DAILY_PROGRESS.md        # Nhật ký tiến độ hằng ngày
-│   ├── phase-reports/           # Báo cáo checkpoint và frontend có ngày tháng
-│   ├── screenshots/             # Ảnh bằng chứng preview, fixture và API test
-│   ├── benchmarks/              # Kết quả đo theo từng môi trường
-│   ├── references/              # Ánh xạ tới ảnh Wireframe gốc
-│   └── database/                # Tài liệu cô lập cơ sở dữ liệu
-├── Diagrams/                    # Tài liệu sơ đồ thiết kế gốc (Read-only)
-├── Wireframe/                   # 7 ảnh wireframe thiết kế giao diện gốc (Read-only)
-├── package.json                 # Cấu hình scripts & dependencies
-├── vite.config.js               # Cấu hình Vite
-└── tailwind.config.js           # Cấu hình Tailwind CSS
+│   │   ├── config/                    # Cấu hình môi trường, DB, OAuth, Upload, SMTP
+│   │   ├── constants/                 # Domain constants & curated Vietnamese triage alias catalog
+│   │   ├── errors/                    # Chuẩn hóa AppError / fail / routingError
+│   │   ├── utils/                     # asyncHandler, dateRange, magic-byte imageSignature
+│   │   ├── db/                        # Knex pool, MySQL sessionStore, targetPolicy (dev/test/prod)
+│   │   ├── policies/                  # Pure domain logic: ticketPolicy (v2), routingPolicy, subtaskPolicy, copilotPolicy, outageDetectorPolicy
+│   │   ├── repositories/              # Knex persistence layer (14 repositories + query builders)
+│   │   ├── integrations/              # Google OIDC client, private attachment FS, SMTP transport
+│   │   ├── validators/                # Input validation layer (tách biệt hoàn toàn khỏi DB/Express)
+│   │   ├── services/                  # Express-agnostic application services & transactions
+│   │   ├── controllers/               # Thin HTTP adapters
+│   │   ├── routes/                    # REST API routers (/api/v1)
+│   │   ├── middleware/                # Auth/RBAC/ActiveUser guards, CSRF, upload, errorHandler
+│   │   ├── workers/                   # SLA breach scanner & transactional email outbox worker
+│   │   └── app.js                     # Express application wiring
+│   ├── migrations/                    # 10 Knex migrations (001 → 010)
+│   ├── seeds/                         # Idempotent reference seed (Categories, Rules, SLA P1–P4)
+│   ├── scripts/                       # DB commands, benchmarks, availability monitor, Windows supervisor
+│   ├── tests/                         # Unit, API, and isolated MySQL integration tests
+│   └── private-uploads/               # Private attachment storage (never exposed statically)
+├── e2e/                               # Playwright browser contract & regression suites
+├── docs/                              # Architecture, API/DB specs, maintenance plan & phase reports
+├── Diagrams/                          # Sơ đồ thiết kế gốc (Read-only)
+├── Wireframe/                         # 7 ảnh wireframe gốc (Read-only)
+├── knexfile.js                        # Multi-environment Knex config with strict targetPolicy guard
+├── package.json                       # Scripts & dependencies
+└── vite.config.js                     # Vite config with private-upload/backend deny rules
 ```
 
 ---
 
-## 3. Cài đặt và Chạy cục bộ (Local Setup)
+## 3. Tính năng Cốt lõi & Nâng cao
+
+- **Auto-Triage Engine v2 (Deterministic & Explainable):**
+  - Chuẩn hóa tiếng Việt NFD (`đ → d`), tách trường `title`/`description`, khớp cụm từ theo ranh giới từ (`exact`), từ điển đồng nghĩa hẹp (`alias`), khớp gần đúng có giới hạn ngân sách (`fuzzy` Levenshtein, không tự nâng `P1` từ fuzzy), lọc phủ định trực tiếp (`không bị`, `không còn`, `chưa`, `đã hết`) và lưu snapshot `priority_evidence` JSON v2.
+- **Dry-Run Triage Simulator & Smart IT Copilot (`POST /api/v1/triage/simulate`):**
+  - Chẩn đoán nhanh bước 1 (First-Aid Runbook) ngay trong khung chat nổi ở góc màn hình, xem trước `P1`–`P4`, SLA deadline, đội xử lý dự kiến, đề xuất phân rã đa nhóm và chuyển nội dung sang form tạo ticket.
+- **Specialty Routing & Multi-Unit Subtasks (`ticket_tasks`):**
+  - Tự động định tuyến theo danh mục/từ khóa về 4 nhóm (`NETWORK`, `APPLICATION_LMS`, `HARDWARE_ONSITE`, `ACCOUNT_ACCESS`), chọn KTV ít việc nhất (`least_open_then_oldest_assignment`).
+  - Hỗ trợ **1-click Auto-Decompose (`POST /api/v1/tickets/:id/tasks/auto-decompose`)** tự bóc tách sự cố đa chuyên môn thành các subtask giao cho từng nhóm và khóa không cho đóng ticket cha khi còn subtask chưa hoàn tất (`409 OPEN_SUBTASKS_REMAIN`).
+- **Luồng 5 Trạng thái & Tạm dừng SLA thông minh (`PENDING_USER`):**
+  - Hỗ trợ `OPEN → IN_PROGRESS ↔ PENDING_USER → RESOLVED → CLOSED` (cùng `REOPEN` khi có lý do), tạo ticket idempotent qua `request_id` (UUID v4), và tự động cộng bù thời gian chờ người dùng vào `resolution_deadline_at` (`sla_paused_seconds`).
+- **Outage Hotspot Detector (`GET /api/v1/analytics/hotspots`) & Analytics:**
+  - Phát hiện cụm sự cố diện rộng từ nhiều người dùng theo thời gian thực trên Admin Dashboard, kèm thống kê SQL MTTA (ACK), First Response, MTTR và SLA compliance.
+
+---
+
+## 4. Cài đặt và Chạy cục bộ (Local Setup)
 
 ### Yêu cầu tiên quyết:
-- **Node.js**: >= 20.x (Hiện tại máy phát triển: Node.js v24.20.0, npm 11.19.0)
+- **Node.js**: >= 20.x (Khuyên dùng Node 24.x)
 - **MySQL**: 8.x (Cổng mặc định: 3306)
 
 ### Các bước cài đặt:
@@ -72,56 +86,43 @@ D:\Smart IT Helpdesk
    npm install
    ```
 2. Cấu hình file môi trường:
-   - Copy `.env.example` thành `.env`
-   - Cập nhật thông tin kết nối MySQL (`DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`) và xác minh `DB_NAME=smart_it_helpdesk_new_dev`, `DB_TEST_NAME=smart_it_helpdesk_new_test`.
-   - Thêm Google OAuth Client ID & Secret nếu chạy live Google Sign-In
-3. Chạy migrations khởi tạo cơ sở dữ liệu (sau khi xác minh database đích):
+   - Copy `.env.example` thành `.env`.
+   - Cập nhật thông tin MySQL (`DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`) và xác minh `DB_NAME=smart_it_helpdesk_new_dev`, `DB_TEST_NAME=smart_it_helpdesk_new_test`.
+   - Thêm Google OAuth Client ID & Secret (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) và `SESSION_SECRET` (>= 32 ký tự).
+3. Chạy migrations & seed (sau khi kiểm tra danh tính database):
    ```powershell
-   npm run db:migrate
-   npm run db:seed
+   npm.cmd run db:check
+   npm.cmd run db:migrate
+   npm.cmd run db:seed
    ```
 4. Khởi chạy ứng dụng:
    - Khởi chạy cả Frontend và Backend song song:
      ```powershell
-     npm run dev
+     npm.cmd run dev
      ```
-   - Hoặc chạy độc lập:
-     - Backend: `npm run dev:server` (Cổng 5000)
-     - Frontend: `npm run dev:client` (Cổng 5173)
-     - Backend kèm SLA worker: `npm.cmd run start:with-sla`.
-     - SLA worker độc lập: `npm.cmd run worker:sla`.
-     - Windows supervisor: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File server/scripts/superviseWorkers.ps1`; thêm `-IncludeEmail` chỉ sau khi SMTP hợp lệ.
-     - Availability monitor: `npm.cmd run monitor:availability` (mặc định ghi JSONL theo giờ `Asia/Ho_Chi_Minh`; lịch thứ Hai–Sáu 08:00–17:00 cần chủ dự án xác nhận).
-     - Tổng hợp kỳ quan sát: `npm.cmd run report:availability`; báo `NOT_VERIFIED` nếu chưa đủ 10 ngày làm việc/95% độ phủ mẫu.
-
-   Chọn một cách chạy SLA worker cho mỗi database. Khi chạy nhiều tiến trình Express, chỉ bật worker ở một tiến trình, hoặc dùng lệnh độc lập / Windows supervisor. `npm run dev` và `npm run dev:server` chỉ chạy Express ở phía backend.
-
-   Worker quét ngay khi Express mở cổng thành công. Mỗi lần chỉ chạy một đợt quét. Worker tiếp tục trang kế sau 1 giây hoặc bắt đầu vòng quét mới sau 60 giây. Khi lỗi, worker ghi mã lỗi và thời gian chờ vào log, rồi thử lại cùng trang sau 1, 2, 4 giây và tăng dần đến tối đa 60 giây. Một lần quét thành công đặt lại thời gian chờ khi lỗi.
-
-   Khi Node nhận Ctrl+C/SIGINT hoặc SIGTERM, worker hủy lượt quét đã lên lịch và chờ lượt hiện tại kết thúc trước khi đóng pool MySQL. Express cũng chờ các request đang xử lý. Node thoát với mã 1 nếu quá 10 giây. Để tự khởi động lại sau khi toàn bộ tiến trình Express thoát, cấu hình trình quản lý tiến trình chạy `node server/src/index.js --with-sla-worker` từ thư mục dự án.
+   - Chạy độc lập:
+     - Backend: `npm.cmd run dev:server` (Cổng `5000`)
+     - Frontend: `npm.cmd run dev:client` (Cổng `5173`)
+     - Backend kèm SLA worker: `npm.cmd run start:with-sla`
+     - SLA worker độc lập: `npm.cmd run worker:sla`
+     - Email outbox worker (chỉ khi đã cấu hình SMTP): `npm.cmd run worker:email`
 5. Chạy kiểm thử:
    ```powershell
+   $env:NODE_ENV = 'test'
    npm.cmd test
-   npm.cmd run test:frontend
-   npm.cmd run test:browser
-   npm.cmd run test:browser:routing
-   npm.cmd run test:browser:production
+   npm.cmd run test:frontend -- --maxWorkers=2
+   npm.cmd run build
    ```
-
-   Browser suites dùng API fixture và các port riêng 5187/5188/4173; không khởi động backend hoặc dùng phiên Google thật. Bộ production cần `npm.cmd run build` trước. Các lệnh `test:integration` và `test:browser:api` có fixture ghi/xóa; không chạy chúng trên database development/local hoặc production. MySQL integration được chạy trong job CI service cô lập, xác minh schema/account trước khi ghi. Seed hiện chỉ thêm các SLA P1–P4 còn thiếu, không ghi đè policy đã có; không tự chạy seed trên dữ liệu hiện hữu chỉ để kiểm thử.
+   - Browser suites (dùng synthetic API fixtures): `npm.cmd run test:browser`, `npm.cmd run test:browser:routing`, `npm.cmd run test:browser:production`.
+   - Integration tests (`npm.cmd run test:integration`) chỉ chạy trên `smart_it_helpdesk_new_test` hoặc dịch vụ MySQL cô lập trong GitHub Actions CI, tuyệt đối không chạy trên database development.
 
 ---
 
-## Giao diện theo 7 wireframe
+## 5. Tài khoản, Bảo mật & Tài liệu Tham chiếu
 
-Chạy `npm run dev` rồi mở `http://localhost:5173/login`. Giao diện hiện có trang đăng nhập, tạo yêu cầu, Kanban, chi tiết ticket/SLA, báo cáo, danh sách quy tắc và hộp thoại thêm/sửa quy tắc. Trang đăng nhập dùng minh họa SVG tĩnh đã duyệt; bảng, biểu mẫu và biểu đồ là thành phần HTML/React có thể tương tác và dùng bàn phím. Kanban tìm kiếm/lọc/sắp xếp qua API trên toàn bộ hàng chờ được phân quyền, mỗi trang tối đa 30 ticket và có điều khiển chuyển trang.
-
-Trong Vite development, chọn **Xem giao diện mẫu** hoặc mở `http://localhost:5173/kanban?preview=1` để thử giao diện với dữ liệu trong bộ nhớ. Bản build production không có preview và yêu cầu session thật. Chế độ thật dùng Google OIDC, API ticket, quy tắc, SLA, thông báo và báo cáo SQL. Ảnh được lưu riêng tư sau khi tạo ticket; UI báo rõ nếu upload lỗi. `test:browser` kiểm tra giao diện mẫu; `test:browser:api` dùng session fixture chỉ trong schema test để kiểm tra React/API/MySQL, **không** xác nhận đăng nhập Google thật.
-
-## 4. Tài khoản và vai trò
-
-Ba vai trò là `ADMIN`, `IT_AGENT`, `END_USER`. Chủ dự án cấu hình các địa chỉ được phép trong `.env` và xác minh ánh xạ trước khi dùng script onboarding. Trang quản trị `/users` cho phép Admin duyệt tài khoản mới và điều chỉnh vai trò/trạng thái; bản ghi mới chỉ liên kết Google sau callback OIDC hợp lệ.
-
-## 5. Trạng thái dự án
-
-API Ticket, Rules, ACK/SLA, notification, outbox, analytics và quản trị người dùng có test MySQL CI cô lập. Nghiệm thu Google ba vai trò local đã có báo cáo ngày 25/11; source local tổng hợp và PR GitHub được đánh giá riêng. Xem [audit GitHub](docs/phase-reports/GITHUB-FULL-AUDIT-2026-11-26.md) và [bản sửa ổn định 26/11](docs/phase-reports/MVP-STABILITY-FIXES-2026-11-26.md) cho kết quả mới nhất. SMTP được hoãn và không chặn nghiệm thu lõi; Google routing E2E mới, CI cho bản sửa chưa publish, recovery production và uptime 99% vẫn là các phạm vi cần kiểm chứng riêng. Phương án đưa lên web: [DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md).
+- Ba vai trò: `ADMIN`, `IT_AGENT`, `END_USER` (cấu hình allowlist trong `.env` / trang `/users`, gắn `google_sub` sau callback OIDC hợp lệ).
+- Tài liệu chi tiết:
+  - [Kiến trúc hệ thống](docs/ARCHITECTURE.md) & [Kế hoạch bảo trì & mở rộng](docs/MAINTENANCE_AND_EXPANSION_PLAN.md)
+  - [Đặc tả API](docs/API_SPEC.md) & [Thiết kế CSDL](docs/DATABASE_DESIGN.md)
+  - [Auto-Triage v2 Spec](docs/AUTO_TRIAGE_V2_SPEC.md) & [Ticket Routing Spec](docs/TICKET_ROUTING_SPEC.md)
+  - [Hướng dẫn Deploy](docs/DEPLOYMENT_GUIDE.md)

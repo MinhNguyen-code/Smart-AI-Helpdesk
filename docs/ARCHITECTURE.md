@@ -2,42 +2,55 @@
 
 ## 1. Tổng Quan Kiến Trúc (Architecture Overview)
 
-Smart IT Helpdesk được thiết kế theo mô hình kiến trúc Monorepo Single-Organization tinh gọn, kết hợp giữa Frontend Single Page Application (React + Vite) và Backend RESTful API (Node.js + Express), lưu trữ dữ liệu tại MySQL 8.x.
+Smart IT Helpdesk được thiết kế theo mô hình **Layered Architecture + Modular Monolith + Repository Pattern + SOLID** trong cấu trúc Monorepo Single-Organization, kết hợp giữa Frontend Single Page Application (React 18 + Vite) và Backend RESTful API (Node.js + Express + Knex), lưu trữ dữ liệu tại MySQL 8.x.
 
 ```
 +-----------------------------------------------------------------------------------+
 |                                 CLIENT TIER                                       |
 |  React 18 (Vite) + Tailwind CSS + React Router + Lucide Icons + Recharts          |
-|  - AuthProvider & Session Interceptor                                             |
-|  - 7 screens based on the original wireframes                                     |
+|  - AuthProvider & Session Cookie + CSRF Interceptor                               |
+|  - 3-Role Workspaces (END_USER, IT_AGENT, ADMIN) & Specialty Routing UI           |
 +------------------------------------------+----------------------------------------+
-                                           | HTTP / REST API (with Credentials/Cookies)
+                                           | HTTP / REST API (/api/v1)
 +------------------------------------------v----------------------------------------+
 |                                 SERVER TIER                                       |
-|  Node.js + Express Application                                                    |
+|  Node.js + Express Layered Modular Monolith                                       |
 |  +-----------------------------------------------------------------------------+  |
-|  | Middleware Pipeline: Helmet, CORS, RateLimiter, BodyParser, Session(MySQL)  |  |
-|  | Auth Guard (Google OIDC / Session) & RBAC Guard (ADMIN, IT_AGENT, END_USER)  |  |
+|  | 1. Middleware Pipeline: Helmet, CORS, RateLimiter, BodyParser, Session,     |  |
+|  |    CSRF + Origin Guard, Auth Guard (requireAuth/requireActiveUser/Admin),   |  |
+|  |    Multer Single-Image Upload, Centralized Error Handler                    |  |
 |  +-----------------------------------------------------------------------------+  |
-|  | Business Logic Modules:                                                     |  |
-|  | - Auth Module (Google OAuth 2.0 PKCE, Allowlist Binding)                    |  |
-|  | - Ticket Lifecycle Module (OPEN -> IN_PROGRESS -> RESOLVED)                 |  |
-|  | - Rule-Based Priority Engine (Vietnamese NFD Normalizer, Urgent Precedence) |  |
-|  | - SLA Service (Target calculation, Breach detection, Deduplication)         |  |
-|  | - Notification Service (persistent inbox, client polling)                  |  |
-|  | - Analytics Aggregation Service (Raw SQL aggregation, No client-side calc)  |  |
+|  | 2. Routes Layer (server/src/routes/*Routes.js):                             |  |
+|  |    systemRoutes, authRoutes, userRoutes, ruleRoutes, notificationRoutes,    |  |
+|  |    routingRoutes, ticketRoutes, analyticsRoutes                             |  |
 |  +-----------------------------------------------------------------------------+  |
-|  | Data Access Layer: Knex.js Query Builder with MySQL 8.x Transactions         |  |
+|  | 3. Validators & Controllers (server/src/validators/* & controllers/*):      |  |
+|  |    Pure input validation before DB calls; thin HTTP request/response maps   |  |
+|  +-----------------------------------------------------------------------------+  |
+|  | 4. Application Services (server/src/services/*Service.js):                  |  |
+|  |    Express-agnostic use-case orchestration & explicit MySQL transactions    |  |
+|  |    (auth, user, ticket, attachment, rule, sla, routing, notification,       |  |
+|  |     emailOutbox, analytics, system)                                         |  |
+|  +-----------------------------------------------------------------------------+  |
+|  | 5. Domain Policies & Integrations (policies/* & integrations/*):            |  |
+|  |    - ticketPolicy: Vietnamese NFD normalizer, negation filter, P1-P4, SLA   |  |
+|  |    - routingPolicy: Specialty unit decision, least-load agent selector      |  |
+|  |    - Integrations: Google OIDC PKCE, Private Attachment FS, SMTP Transport  |  |
+|  +-----------------------------------------------------------------------------+  |
+|  | 6. Repositories (server/src/repositories/*Repository.js):                   |  |
+|  |    Centralized Knex SQL queries & row locks (FOR UPDATE / FOR SHARE)        |  |
+|  +-----------------------------------------------------------------------------+  |
 +------------------------------------------+----------------------------------------+
-                                           | SQL over TCP:3306 (mysql2 pool)
+                                           | SQL over TCP:3306 (mysql2 pool, UTC)
 +------------------------------------------v----------------------------------------+
 |                                DATA PERSISTENCE TIER                              |
 |  MySQL 8.x Community Server                                                       |
 |  - Development Database: `smart_it_helpdesk_new_dev`                              |
 |  - Test Database: `smart_it_helpdesk_new_test`                                    |
-|  - Persistent Session Table: `sessions`                                           |
-|  - Core Entities: users, categories, tickets, comments, attachments,              |
-|                   ticket_history, priority_rules, sla_policies, notifications     |
+|  - Core & Routing Entities: users, sessions, categories, tickets,                 |
+|    ticket_comments, ticket_attachments, ticket_history, priority_rules,           |
+|    sla_policies, notifications, email_outbox, audit_logs, routing_settings,       |
+|    support_units, support_unit_memberships, category_unit_routes                  |
 +-----------------------------------------------------------------------------------+
 ```
 
@@ -46,68 +59,51 @@ Smart IT Helpdesk được thiết kế theo mô hình kiến trúc Monorepo Sin
 ## 2. Kiến Trúc Frontend (Client-Side)
 
 ### 2.1 Cấu trúc Module hướng tính năng (Feature-Oriented Architecture)
-- `src/api/`: Khởi tạo API Client dùng Native Fetch API cấu hình kèm `credentials: 'include'` để tự động gửi Session Cookie.
-- `src/App.jsx`: Điều hướng, phiên đăng nhập, Login, tạo ticket, Kanban và chế độ preview.
-- `src/features/TicketDetail.jsx`: Chi tiết ticket, hội thoại, trạng thái và tệp đính kèm.
-- `src/features/RulesPage.jsx`: Danh sách/dialog quy tắc và cấu hình SLA P1–P4.
-- `src/features/RealDashboard.jsx`: KPI và biểu đồ SQL cho Admin.
-- `src/features/NotificationMenu.jsx`: Hộp thông báo, lấy dữ liệu định kỳ 30 giây.
-- `src/features/UsersPage.jsx`: Allowlist và vai trò cho Admin.
+- `src/api/client.js`: Khởi tạo API Client dùng Native Fetch API cấu hình kèm `credentials: 'include'` và header `X-CSRF-Token`.
+- `src/App.jsx` & `src/components/AppShell.jsx`: Điều hướng, kiểm tra phiên đăng nhập, Login, tạo ticket, Kanban có phân trang/tìm kiếm/lọc server-side và chế độ preview development.
+- `src/features/DashboardOverview.jsx` & `src/features/RealDashboard.jsx`: Tổng quan vận hành, KPI và biểu đồ SQL cho Admin.
+- `src/features/TicketDetail.jsx`: Chi tiết ticket, hội thoại public/internal, ACK, trạng thái, thông tin phân tuyến và tệp đính kèm.
+- `src/features/RulesPage.jsx`: Danh sách/dialog quy tắc từ khóa và cấu hình SLA P1–P4.
+- `src/features/RoutingPage.jsx`, `AgentAvailability.jsx`, `TicketQueueNav.jsx`: Quản trị nhóm hỗ trợ, tuyến danh mục/từ khóa, trạng thái nhận việc và hàng chờ theo nhóm.
+- `src/features/NotificationMenu.jsx`: Hộp thông báo in-app, lấy dữ liệu định kỳ 30 giây.
+- `src/features/UsersPage.jsx`: Quản lý allowlist, vai trò và trạng thái hoạt động cho Admin.
 
 ### 2.2 Quản lý Phiên & Bảo mật Client
-- Xác thực dựa trên Cookie `HttpOnly` lưu session ID; vẫn phải phòng chống XSS ở nội dung giao diện.
-- Phân quyền điều hướng: `src/App.jsx` ẩn trang Admin với vai trò khác và chuyển người chưa đăng nhập về Login; API luôn kiểm tra lại vai trò/trạng thái hoạt động từ MySQL.
+- Xác thực dựa trên Cookie `HttpOnly` lưu session ID trong MySQL.
+- Phân quyền điều hướng: Frontend ẩn các tuyến quản trị đối với vai trò không phù hợp, đồng thời Backend luôn xác minh lại trạng thái `is_active` và `role` trực tiếp từ MySQL trên mỗi request thông qua `requireActiveUser` / `requireActiveAdmin`.
 
 ---
 
-## 3. Kiến Trúc Backend (Server-Side)
+## 3. Kiến Trúc Backend Phân Tầng (Layered Backend Architecture)
 
-### 3.1 Chuỗi Middleware (Pipeline)
-1. **Helmet**: Thiết lập bảo mật HTTP headers tiêu chuẩn (Content Security Policy, Referrer Policy, v.v.).
-2. **CORS**: Chỉ cho phép nguồn tin cậy từ `CLIENT_URL` (mặc định `http://localhost:5173`) với `credentials: true`.
-3. **Express Rate Limit**: Giới hạn API ở 200 requests/15 phút theo cấu hình hiện tại; chưa có limiter riêng cho Auth.
-4. **Session Middleware**: `express-session` kết hợp `server/src/db/sessionStore.js` lưu trạng thái phiên bền vững trong MySQL.
-5. **Request Sanitization & Validation**: Kiểm tra tính hợp lệ của tham số đầu vào (sử dụng schemas định nghĩa chặt chẽ) trước khi chuyển vào controller.
+### 3.1 Cấu trúc Thư mục (`server/src/`)
+- `config/`: Cấu hình môi trường, database, session, Google OAuth, upload và SMTP.
+- `constants/`: Hằng số miền nghiệp vụ (`USER_ROLES`, `PRIORITY_LEVELS`, `TICKET_STATUSES`, `ROUTING_DEFAULTS`, v.v.).
+- `errors/`: Lớp lỗi chuẩn hóa `AppError`, `fail`, `routingError`.
+- `utils/`: `asyncHandler`, kiểm tra chữ ký magic-byte ảnh (`imageSignature.js`), xử lý khoảng ngày UTC (`dateRange.js`).
+- `db/`: Khởi tạo Knex connection pool (`index.js`), `DatabaseSessionStore` (`sessionStore.js`), và kiểm soát danh tính schema/account (`targetPolicy.js`).
+- `middleware/`: `authMiddleware.js` (`requireAuth`, `requireRole`, `requireActiveUser`, `requireActiveAdmin`), `csrf.js`, `uploadMiddleware.js`, `errorHandler.js`.
+- `validators/`: Kiểm tra dữ liệu đầu vào độc lập trước khi gọi tầng dịch vụ (`userValidator`, `ruleValidator`, `ticketValidator`, `routingValidator`, `notificationValidator`, `analyticsValidator`).
+- `policies/`: Logic miền thuần túy không phụ thuộc I/O (`ticketPolicy.js`, `routingPolicy.js`).
+- `repositories/`: Đóng gói toàn bộ truy vấn Knex theo từng bảng (`userRepository`, `categoryRepository`, `ticketRepository`, `commentRepository`, `attachmentRepository`, `historyRepository`, `ruleRepository`, `slaRepository`, `notificationRepository`, `emailOutboxRepository`, `auditRepository`, `routingRepository`, `analyticsRepository`).
+- `integrations/`: Tích hợp bên ngoài (`googleOidcClient.js`, `attachmentStorage.js`, `smtpTransport.js`).
+- `services/`: Điều phối nghiệp vụ và quản lý transaction độc lập với Express (`systemService`, `authService`, `userService`, `ruleService`, `slaService`, `notificationService`, `emailOutboxService`, `routingService`, `ticketService`, `attachmentService`, `analyticsService`).
+- `controllers/`: Ánh xạ HTTP request/response mỏng (`*Controller.js`).
+- `routes/`: Định nghĩa Express Router cho `/api/v1` (`*Routes.js`).
+- `workers/`: Tiến trình nền `slaWorker.js` và `emailWorker.js` gọi trực tiếp vào `slaService` và `emailOutboxService`.
+- `modules/`: Cầu nối re-export tương thích ngược cho các đường dẫn import cũ và thư mục dự thảo `ticketWorkflow/`.
 
-### 3.2 Động Cơ Phân Loại Ưu Tiên Tự Động (Rule-Based Priority Engine)
-Tuân thủ nghiêm ngặt yêu cầu đề tài học thuật về độ tin cậy và phòng ngừa sai sót:
-- **Nguyên lý**: Phân loại tiền định (Deterministic), hoàn toàn không phụ thuộc vào LLM/AI bên ngoài vốn có tính bất định (non-deterministic).
+### 3.2 Động Cơ Phân Loại Ưu Tiên Tự Động (`policies/ticketPolicy.js`)
+- **Nguyên lý**: Phân loại tiền định (Deterministic), không phụ thuộc LLM bên ngoài.
 - **Thuật toán chuẩn hóa tiếng Việt**:
-  1. Chuyển văn bản về dạng chữ thường (lowercase) và chuẩn Unicode NFD/NFC.
-  2. Khử dấu tiếng Việt hoặc khớp song song cả từ có dấu và không dấu (VD: "server sập" <=> "server sap").
-  3. Tách từ khóa và khớp theo cụm từ (phrase matching) hoặc ranh giới từ để loại trừ các từ lồng sai ngữ cảnh.
+  1. Chuyển văn bản về dạng chữ thường, chuẩn hóa Unicode NFD, khử dấu tổ hợp và chuyển `đ → d`.
+  2. Tách mệnh đề theo dấu câu và khớp cụm từ theo ranh giới từ, bỏ qua các mệnh đề có tiền tố phủ định trực tiếp (`khong bi`, `khong con`, `da het`, `chua`).
 - **Quy tắc quyết định**:
-  - Nếu `impact == 'organization'` (Toàn tổ chức) -> Tự động gắn `P1`.
-  - Nếu tiêu đề hoặc mô tả khớp quy tắc đang `Active`, chọn mức cao nhất trong `P1`–`P4`.
-  - Không khớp quy tắc và không ảnh hưởng toàn tổ chức -> `P3`.
-  - `P1` là mức cao nhất; quyết định lưu bằng chứng khớp từ khóa cùng ticket.
-- **Lưu vết bằng chứng**: Mọi quyết định phân loại đều được ghi nhận lý do cụ thể vào cột `priority_reason` của ticket.
+  - `impact === 'organization'` -> `P1`.
+  - Khớp quy tắc `is_active = true` -> chọn mức ưu tiên cao nhất trong `P1`–`P4`.
+  - Mặc định -> `P3`.
+  - Lưu snapshot `priority_reason` và `priority_evidence` tại thời điểm tạo ticket.
 
-### 3.3 Cơ Chế Giám Sát SLA (SLA Monitoring & Worker)
-- Khi ticket được tạo, hệ thống nạp chính sách SLA tương ứng với mức ưu tiên `P1`–`P4`.
-- Tự động tính toán và lưu `response_deadline_at` (hạn phản hồi) và `resolution_deadline_at` (hạn giải quyết).
-- **Background Worker (`start:with-sla` hoặc `worker:sla`)**:
-  - Quét theo trang, nghỉ 1 giây giữa các trang và 60 giây giữa các vòng. Lỗi quét được thử lại với thời gian chờ tăng dần đến 60 giây.
-  - Quét hạn phản hồi và giải quyết; nếu đã hoàn thành sau hạn, vẫn ghi nhận vi phạm.
-  - Tạo thông báo `SLA_BREACH` trong bảng `notifications` cho IT Agent và Admin đang hoạt động.
-  - Khóa hàng ticket và dùng `deduplication_key = 'sla:{ticketId}:{response|resolution}:{recipientId}'` để ngăn trùng cảnh báo.
-  - `start:with-sla` khởi chạy worker sau khi Express mở cổng và chờ lượt quét đang chạy trước khi đóng pool MySQL. Windows supervisor theo dõi PID, khởi động lại tiến trình đã thoát và dùng mutex để ngăn hai supervisor cùng chạy.
-- **Email outbox (`worker:email`)**: Notification và hàng `email_outbox` được thêm trong cùng MySQL transaction. Worker claim bằng row lock/lease và retry có backoff; chỉ khởi chạy khi SMTP được chủ dự án cấu hình. Test không gửi email thật.
-- **ACK/Analytics**: ACK lưu riêng tại `tickets.acknowledged_at`; MTTA dùng ACK, first-response dùng phản hồi public, MTTR dùng RESOLVED. Deadline và `priority_evidence` được chụp tại lúc tạo ticket.
-- **Thời gian**: Mỗi kết nối Knex đặt MySQL session UTC để `CURRENT_TIMESTAMP` và `mysql2` nhất quán.
-
----
-
-## 4. Thiết Kế An Toàn Dữ Liệu & Khả Năng Chịu Lỗi (Reliability Engineering)
-
-1. **Failure Prevention (Phòng ngừa lỗi)**:
-   - Ràng buộc toàn vẹn khóa ngoại (Foreign Keys) và ràng buộc duy nhất (Unique Constraints) tại tầng CSDL.
-   - Kiểm tra trạng thái chuyển đổi hợp lệ (`OPEN -> IN_PROGRESS -> RESOLVED`). Chặn mọi bước nhảy trạng thái trái phép.
-2. **Failure Containment (Khoanh vùng sự cố)**:
-   - Sử dụng Database Transaction trong mọi tác vụ tạo ticket, đảm bảo nếu lưu thông báo hoặc lưu lịch sử thất bại thì toàn bộ transaction được rollback, không để lại dữ liệu rác.
-3. **Traceability (Khả năng truy vết)**:
-   - Bảng `ticket_history` lưu lại dấu vết thay đổi (ai thay đổi, lúc nào, giá trị cũ, giá trị mới).
-   - Bảng `audit_logs` lưu trữ các hành động quản trị viên nhạy cảm.
-4. **Data Isolation (Bảo mật tài liệu đính kèm)**:
-   - File đính kèm lưu vào thư mục `server/private-uploads/` với tên file ngẫu nhiên (UUID).
-   - Tuyệt đối không phục vụ tĩnh trực tiếp; mọi lượt tải xuống phải đi qua API kiểm tra quyền truy cập (IDOR Prevention).
+### 3.3 Phân Tuyến Chuyên Môn & Giám Sát SLA (`services/routingService.js` & `services/slaService.js`)
+- **Specialty Routing**: Phân tuyến theo danh mục và từ khóa kỹ thuật về 4 nhóm (`NETWORK`, `APPLICATION_LMS`, `HARDWARE_ONSITE`, `ACCOUNT_ACCESS`), phát hiện xung đột (`REVIEW_REQUIRED`) và tự động giao cho kỹ thuật viên đang bật nhận việc có số ticket mở thấp nhất (`least_open_then_oldest_assignment`).
+- **SLA Monitoring & Email Outbox**: Chụp `response_deadline_at` và `resolution_deadline_at` khi tạo ticket; `slaWorker` quét theo trang và tạo cảnh báo `SLA_BREACH` chống trùng bằng `deduplication_key` kèm bản ghi `email_outbox` trong cùng transaction.
