@@ -20,7 +20,7 @@
     "benchmark:triage": "node server/scripts/benchmarkTriage.js",
     "benchmark:triage:api": "node server/scripts/benchmarkTriageApi.js",
     "benchmark:readiness": "node server/scripts/benchmarkReadiness.js",
-    "benchmark:kanban:production": "playwright test --config=playwright.benchmark.config.js",
+    "benchmark:kanban:production": "cross-env PLAYWRIGHT_SUITE=benchmark playwright test",
     "test": "node --test server/tests/unit/*.test.js server/tests/api/*.test.js",
     "test:unit": "node --test server/tests/unit/**/*.test.js",
     "test:api": "node --test server/tests/api/**/*.test.js",
@@ -31,9 +31,10 @@
     "test:integration": "node --test --test-concurrency=1 server/tests/integration/*.test.js",
     "test:frontend": "vitest run",
     "test:browser": "playwright test",
-    "test:browser:routing": "playwright test --config=playwright.routing.config.js",
-    "test:browser:api": "playwright test --config=playwright.live.config.js",
-    "test:browser:production": "playwright test --config=playwright.production.config.js"
+    "test:browser:routing": "cross-env PLAYWRIGHT_SUITE=routing playwright test",
+    "test:browser:workflow": "cross-env PLAYWRIGHT_SUITE=workflow playwright test",
+    "test:browser:api": "cross-env PLAYWRIGHT_SUITE=live playwright test",
+    "test:browser:production": "cross-env PLAYWRIGHT_SUITE=production playwright test"
   },
   "dependencies": {
     "cors": "^2.8.5",

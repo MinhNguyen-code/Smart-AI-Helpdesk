@@ -5,23 +5,23 @@ import {
   Clock3, ArrowRight, CheckCircle2, Layers, Workflow
 } from 'lucide-react';
 import { apiClient } from './api/client';
-import TicketDetail from './features/TicketDetail';
-import CreateTicket from './features/CreateTicket';
+import TicketDetail from './features/tickets/TicketDetail';
+import CreateTicket from './features/tickets/CreateTicket';
 import SupportVisual from './components/SupportVisual';
 import AppShell from './components/AppShell';
-import AgentAvailability from './features/AgentAvailability';
-import TicketQueueNav from './features/TicketQueueNav';
-import TicketRoutingInfo from './features/TicketRoutingInfo';
-import { routingLabels } from './features/routingModel';
+import AgentAvailability from './features/routing/AgentAvailability';
+import TicketQueueNav from './features/tickets/TicketQueueNav';
+import TicketRoutingInfo from './features/routing/TicketRoutingInfo';
+import { routingLabels } from './features/routing/routingModel';
 import { priorities, statuses, sampleTickets, sampleCategories } from './features/previewData';
-import { kanbanColumn, workflowRequest, workflowStatus } from './features/ticketWorkflow';
+import { kanbanColumn, workflowRequest, workflowStatus } from './features/tickets/ticketWorkflow';
 
-const DashboardOverview = lazy(() => import('./features/DashboardOverview'));
-const RealDashboard = lazy(() => import('./features/RealDashboard'));
-const PreviewDashboard = lazy(() => import('./features/PreviewDashboard'));
-const RulesPage = lazy(() => import('./features/RulesPage'));
-const UsersPage = lazy(() => import('./features/UsersPage'));
-const RoutingPage = lazy(() => import('./features/RoutingPage'));
+const DashboardOverview = lazy(() => import('./features/dashboard/DashboardOverview'));
+const RealDashboard = lazy(() => import('./features/dashboard/RealDashboard'));
+const PreviewDashboard = lazy(() => import('./features/dashboard/PreviewDashboard'));
+const RulesPage = lazy(() => import('./features/rules/RulesPage'));
+const UsersPage = lazy(() => import('./features/users/UsersPage'));
+const RoutingPage = lazy(() => import('./features/routing/RoutingPage'));
 
 const routeLabels = {
   '/': 'Tổng quan',
@@ -593,6 +593,7 @@ export default function App() {
           preview={preview}
           idempotent={!preview && workflowAvailable}
           automaticCategory={!preview && routingAvailable}
+          initialCopilotPrompt={location.state?.copilotPrompt}
           onCancel={() => navigate(url('/kanban'))}
           onSubmit={(data, file) => action(async () => {
             const ticket = preview

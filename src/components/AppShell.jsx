@@ -5,7 +5,8 @@ import {
   SlidersHorizontal, BarChart3, Headphones, GraduationCap, Workflow,
   ChevronLeft, ChevronRight, ChevronDown, Search, LogOut, Menu, Plus
 } from 'lucide-react';
-import NotificationMenu from '../features/NotificationMenu';
+import NotificationMenu from '../features/notifications/NotificationMenu';
+import SmartCopilotWidget from './SmartCopilotWidget';
 
 const STORAGE_KEY = 'smart_helpdesk_sidebar_collapsed';
 
@@ -354,6 +355,8 @@ export default function AppShell({
 
         {children}
       </main>
+
+      <SmartCopilotWidget preview={preview} url={url} />
     </div>
   );
 }

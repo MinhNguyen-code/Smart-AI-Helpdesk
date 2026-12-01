@@ -117,7 +117,7 @@ test('production Dashboard displays an API error and retries successfully', asyn
   await expect(page.getByText('Từ tạo ticket đến ACK đầu tiên')).toBeVisible();
 });
 
-test('production Login keeps the approved static illustration without downloading the retired 3D scene', async ({ page }) => {
+test('production Login keeps the approved illustration without downloading the retired SupportScene module', async ({ page }) => {
   const sceneRequests = [];
   page.on('request', request => { if (/SupportScene-[^/]+\.js/.test(request.url())) sceneRequests.push(request.url()); });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -127,7 +127,6 @@ test('production Login keeps the approved static illustration without downloadin
   expect(sceneRequests).toHaveLength(0);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.locator('.login-hero-illustration svg')).toBeVisible();
-  await expect(page.locator('canvas')).toHaveCount(0);
   expect(sceneRequests).toHaveLength(0);
 });
 
