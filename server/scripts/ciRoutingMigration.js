@@ -19,7 +19,7 @@ try {
   const [identity] = await database.raw('SELECT DATABASE() AS selected_database, CURRENT_USER() AS matched_account');
   assertIdentity('test', 'migration', identity[0]);
   // Start from the actual six-migration MVP schema, then exercise an upgrade.
-  const previous = (await readdir('server/migrations')).filter(name => name.endsWith('.js') && name !== migration).sort();
+  const previous = (await readdir('server/migrations')).filter(name => name.endsWith('.js') && name < migration).sort();
   assert.equal(previous.length, 6, 'Review the upgrade fixture when the migration baseline changes');
   for (const name of previous) await database.migrate.up({ name });
   [userId] = await database('users').insert({ email: `ci-upgrade-${token}@example.invalid`, full_name: 'CI upgrade fixture', role: 'END_USER', is_active: true });

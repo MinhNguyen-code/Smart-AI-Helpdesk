@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { routingDefaults } from '../src/modules/routing/routingPolicy.js';
+import { routingDefaults } from '../src/policies/routingPolicy.js';
 
 export const routingTestAgents = [
   { email: 'network.01@routing-test.example.invalid', full_name: '[TEST] IT Mạng 01', unit_code: 'NETWORK' },
@@ -20,7 +20,7 @@ async function main() {
   if (configure && !apply) throw new Error('ROUTING_SETUP_REQUIRES_EXPLICIT_APPLY');
   const [{ db }, { default: config }, { assertIdentity, assertTarget }, { lockRouting, routingTransaction }] = await Promise.all([
     import('../src/db/index.js'), import('../src/config/index.js'), import('../src/db/targetPolicy.js'),
-    import('../src/modules/routing/routingService.js'),
+    import('../src/services/routingService.js'),
   ]);
   try {
     assertTarget('development', 'runtime', db.client.config.connection);

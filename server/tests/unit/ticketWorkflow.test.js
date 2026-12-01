@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedActions, canViewTicket } from '../../src/modules/ticketWorkflow/ticketWorkflowPolicy.js';
-import { planTicketMutation } from '../../src/modules/ticketWorkflow/ticketStateMachine.js';
-import { canReadInternal, presentWorkflowTicket } from '../../src/modules/ticketWorkflow/ticketWorkflowRead.js';
-import { versionedNotificationRows } from '../../src/modules/ticketWorkflow/ticketWorkflowService.js';
+import { allowedActions, canViewTicket } from '../../src/policies/ticketWorkflowPolicy.js';
+import { planTicketMutation } from '../../src/policies/ticketStateMachine.js';
+import { canReadInternal, presentWorkflowTicket } from '../../src/services/ticketWorkflowRead.js';
+import { versionedNotificationRows } from '../../src/services/ticketWorkflowService.js';
 
 const user = (id, role, is_active = 1) => ({ id, role, is_active });
 const reporter = user(1, 'END_USER');

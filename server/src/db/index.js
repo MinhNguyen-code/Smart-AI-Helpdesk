@@ -1,8 +1,9 @@
 import knex from 'knex';
 import knexConfig from '../../../knexfile.js';
 import config from '../config/index.js';
+import { resolveDatabaseEnvironment, targets } from './targetPolicy.js';
 
-const environment = config.nodeEnv === 'test' ? 'test' : 'development';
+const environment = resolveDatabaseEnvironment(config.nodeEnv);
 const currentConfig = knexConfig[environment] || knexConfig.development;
 
 export const db = knex(currentConfig);
@@ -53,7 +54,7 @@ export async function verifyTargetDatabase() {
     throw new Error(`Database is not reachable: ${health.error} (${health.code})`);
   }
 
-  const allowedDatabases = ['smart_it_helpdesk_new_dev', 'smart_it_helpdesk_new_test'];
+  const allowedDatabases = Object.values(targets).map(t => t.schema);
   if (!allowedDatabases.includes(health.targetDatabase)) {
     throw new Error(
       `SAFETY VIOLATION: Current database '${health.targetDatabase}' is not an authorized project database (${allowedDatabases.join(', ')}). Aborting operation to prevent data loss.`

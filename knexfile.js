@@ -55,6 +55,31 @@ const configurations = {
       directory: './server/seeds',
     },
   },
+
+  production: {
+    client: 'mysql2',
+    connection: {
+      host: process.env.DB_PROD_HOST || process.env.DB_HOST || '127.0.0.1',
+      port: Number(process.env.DB_PROD_PORT || process.env.DB_PORT) || 3306,
+      user: process.env.DB_PROD_USER || process.env.DB_USER,
+      password: process.env.DB_PROD_PASSWORD || process.env.DB_PASSWORD || '',
+      database: process.env.DB_PROD_NAME || 'smart_it_helpdesk_prod',
+      charset: 'utf8mb4',
+      timezone: 'Z',
+      connectTimeout: 5000,
+    },
+    pool: {
+      min: 2,
+      max: 10,
+    },
+    migrations: {
+      directory: './server/migrations',
+      tableName: 'knex_migrations',
+    },
+    seeds: {
+      directory: './server/seeds',
+    },
+  },
 };
 
 export function createDatabaseConfig(environment, purpose = 'runtime') {
@@ -62,9 +87,17 @@ export function createDatabaseConfig(environment, purpose = 'runtime') {
   if (!base) throw new Error('Unsupported database environment');
   const connection = { ...base.connection };
   if (purpose === 'migration') {
-    const prefix = environment === 'test' ? 'DB_TEST_MIGRATION' : 'DB_MIGRATION';
-    connection.user = process.env[`${prefix}_USER`];
-    connection.password = process.env[`${prefix}_PASSWORD`] || '';
+    const prefix =
+      environment === 'test'
+        ? 'DB_TEST_MIGRATION'
+        : environment === 'production'
+          ? 'DB_PROD_MIGRATION'
+          : 'DB_MIGRATION';
+    connection.user = process.env[`${prefix}_USER`] || (environment === 'production' ? process.env.DB_MIGRATION_USER : undefined);
+    connection.password =
+      process.env[`${prefix}_PASSWORD`] ||
+      (environment === 'production' ? process.env.DB_MIGRATION_PASSWORD : '') ||
+      '';
   }
   return {
     ...base,
@@ -73,15 +106,25 @@ export function createDatabaseConfig(environment, purpose = 'runtime') {
     pool: {
       ...base.pool,
       afterCreate(client, done) {
-        try { assertTarget(environment, purpose, connection); }
-        catch (failure) { return done(failure, client); }
+        try {
+          assertTarget(environment, purpose, connection);
+        } catch (failure) {
+          return done(failure, client);
+        }
         client.query("SET time_zone = '+00:00'", error => {
           if (error) return done(error, client);
-          client.query('SELECT DATABASE() AS selected_database, CURRENT_USER() AS matched_account', (identityError, rows) => {
-            if (identityError) return done(identityError, client);
-            try { assertIdentity(environment, purpose, rows[0]); done(null, client); }
-            catch (failure) { done(failure, client); }
-          });
+          client.query(
+            'SELECT DATABASE() AS selected_database, CURRENT_USER() AS matched_account',
+            (identityError, rows) => {
+              if (identityError) return done(identityError, client);
+              try {
+                assertIdentity(environment, purpose, rows[0]);
+                done(null, client);
+              } catch (failure) {
+                done(failure, client);
+              }
+            }
+          );
         });
       },
     },
@@ -95,4 +138,5 @@ export function validateDatabaseConfig(environment, purpose, configuration) {
 export default {
   development: createDatabaseConfig('development'),
   test: createDatabaseConfig('test'),
+  production: createDatabaseConfig('production'),
 };

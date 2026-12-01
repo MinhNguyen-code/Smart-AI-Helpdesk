@@ -1,7 +1,10 @@
+import { fail } from '../errors/AppError.js';
+import { findActiveUserById } from '../repositories/userRepository.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+
 /**
  * Authentication and Role-Based Access Control (RBAC) middleware.
  */
-
 export function requireAuth(req, res, next) {
   if (!req.session || !req.session.user) {
     return res.status(401).json({
@@ -17,8 +20,8 @@ export function requireAuth(req, res, next) {
 }
 
 /**
- * Require specific user role(s).
- * @param {string[]} allowedRoles - Array of allowed roles ('ADMIN', 'IT_AGENT', 'END_USER')
+ * Require specific user role(s) based on session state.
+ * @param {...string} allowedRoles - Array of allowed roles ('ADMIN', 'IT_AGENT', 'END_USER')
  */
 export function requireRole(...allowedRoles) {
   return (req, res, next) => {
@@ -48,3 +51,26 @@ export function requireRole(...allowedRoles) {
     next();
   };
 }
+
+/**
+ * Verifies against MySQL that the session user is currently active and attaches req.user.
+ */
+export const requireActiveUser = asyncHandler(async (req, res, next) => {
+  const user = await findActiveUserById(req.session.user.id);
+  if (!user) fail(401, 'Account inactive');
+  req.user = user;
+  req.notificationUserId = user.id;
+  next();
+});
+
+/**
+ * Verifies against MySQL that the session user is currently active and holds the ADMIN role.
+ */
+export const requireActiveAdmin = asyncHandler(async (req, res, next) => {
+  const user = await findActiveUserById(req.session.user.id, ['id', 'role']);
+  if (!user) fail(401, 'Account inactive');
+  if (user.role !== 'ADMIN') fail(403, 'Admin role required');
+  req.user = user;
+  req.adminUserId = user.id;
+  next();
+});

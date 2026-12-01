@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import signature from 'cookie-signature';
 import request from 'supertest';
-import { normalizePhrase } from '../../src/modules/ticketPolicy.js';
+import { normalizePhrase } from '../../src/policies/ticketPolicy.js';
 
 process.env.NODE_ENV = 'test';
 const { default: app } = await import('../../src/app.js');

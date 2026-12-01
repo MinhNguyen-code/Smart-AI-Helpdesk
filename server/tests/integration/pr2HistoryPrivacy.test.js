@@ -12,7 +12,7 @@ test('PR #2 hides internal comment history in the real MySQL ticket route', {
   const [{ db }, { assertIdentity }, { default: ticketRoutes }, { errorHandler }] = await Promise.all([
     import('../../src/db/index.js'),
     import('../../src/db/targetPolicy.js'),
-    import('../../src/modules/ticketRoutes.js'),
+    import('../../src/routes/ticketRoutes.js'),
     import('../../src/middleware/errorHandler.js'),
   ]);
   const token = randomUUID().replaceAll('-', '');

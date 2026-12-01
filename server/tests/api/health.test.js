@@ -4,7 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import app from '../../src/app.js';
 import { db } from '../../src/db/index.js';
-import { createSystemRouter } from '../../src/modules/system/systemRoutes.js';
+import { createSystemRouter } from '../../src/routes/systemRoutes.js';
 
 test('System Health API Integration Tests', async (t) => {
   t.after(() => db.destroy());

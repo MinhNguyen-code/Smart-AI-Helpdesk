@@ -7,7 +7,7 @@ import request from 'supertest';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { normalizePhrase } from '../../src/modules/ticketPolicy.js';
+import { normalizePhrase } from '../../src/policies/ticketPolicy.js';
 
 // The fixture exists only in this test process; there is no application login bypass.
 process.env.NODE_ENV = 'test';

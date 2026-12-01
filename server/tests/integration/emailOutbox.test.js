@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import knex from 'knex';
 import { createDatabaseConfig, validateDatabaseConfig } from '../../../knexfile.js';
 import { assertIdentity } from '../../src/db/targetPolicy.js';
-import { createNotifications } from '../../src/modules/notificationService.js';
+import { createNotifications } from '../../src/services/notificationService.js';
 import { processEmailOutbox } from '../../src/workers/emailWorker.js';
 
 test('MySQL outbox retries a failed send and records one accepted delivery', async () => {

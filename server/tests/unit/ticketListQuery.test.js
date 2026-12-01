@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import knex from 'knex';
-import { ticketListOptions, filterTicketList, sortTicketList, scopeTicketList } from '../../src/modules/ticketListQuery.js';
+import { ticketListOptions, filterTicketList, sortTicketList, scopeTicketList } from '../../src/repositories/ticketQueryBuilder.js';
 
 test('Ticket list rejects malformed paging, search, priority and sort before SQL', () => {
   for (const input of [{ page: -1 }, { page: 1.5 }, { page: '1e40' }, { search: {} }, { search: 'x'.repeat(201) },

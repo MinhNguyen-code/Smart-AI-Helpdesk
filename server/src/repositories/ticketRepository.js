@@ -10,7 +10,7 @@ export function buildAuthorizedTicketQuery(client, user) {
 export function scopeTicketList(database, query, user, scope, routingEnabled) {
   if (scope === 'all') return query;
   if (!STAFF_ROLES.includes(user.role)) fail(403, 'Staff queue required');
-  query.whereIn('status', ACTIVE_TICKET_STATUSES);
+  query.whereIn('status', ['OPEN', 'IN_PROGRESS']);
   if (scope === 'mine') return query.where('assignee_id', user.id);
   if (!routingEnabled) fail(400, 'Routing queue unavailable');
   if (scope === 'review') return query.where('routing_status', 'REVIEW_REQUIRED');
@@ -56,6 +56,10 @@ export function findTicketById(id, client = db) {
 
 export function findTicketByIdForUpdate(id, client = db) {
   return client('tickets').where('id', id).forUpdate().first();
+}
+
+export function findTicketByCodeAndReporter(ticketCode, reporterId, client = db) {
+  return client('tickets').where({ ticket_code: ticketCode, reporter_id: reporterId }).first();
 }
 
 export async function insertTicket(fields, client = db) {

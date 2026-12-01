@@ -1,9 +1,11 @@
 import dotenv from 'dotenv';
 import { randomBytes } from 'node:crypto';
 import knexConfig from '../../../knexfile.js';
+import { resolveDatabaseEnvironment } from '../db/targetPolicy.js';
 dotenv.config();
 
-const databaseConnection = knexConfig[process.env.NODE_ENV === 'test' ? 'test' : 'development'].connection;
+const dbEnv = resolveDatabaseEnvironment(process.env.NODE_ENV);
+const databaseConnection = knexConfig[dbEnv].connection;
 const sessionSecret = process.env.SESSION_SECRET || (process.env.NODE_ENV === 'test' ? randomBytes(32).toString('hex') : '');
 if (sessionSecret.length < 32) throw new Error('SESSION_SECRET must be configured with at least 32 characters');
 

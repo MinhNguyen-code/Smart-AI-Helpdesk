@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import knex from 'knex';
 import { createDatabaseConfig, validateDatabaseConfig } from '../../../knexfile.js';
 import { assertIdentity } from '../../src/db/targetPolicy.js';
-import { createTicketWorkflow } from '../../src/modules/ticketWorkflow/ticketWorkflowService.js';
-import { workflowHistoryQuery } from '../../src/modules/ticketWorkflow/ticketWorkflowRead.js';
+import { createTicketWorkflow } from '../../src/services/ticketWorkflowService.js';
+import { workflowHistoryQuery } from '../../src/services/ticketWorkflowRead.js';
 
 // Set only after explicit approval to write fixtures in the isolated test database.
 const mode = process.env.RUN_TICKET_WORKFLOW_DB;

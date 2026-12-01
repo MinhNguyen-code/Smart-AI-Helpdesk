@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { classifyPriority } from '../src/modules/ticketPolicy.js';
+import { classifyPriority } from '../src/policies/ticketPolicy.js';
 
 const rules = [
   { id: 1, keyword: 'sập hệ thống', priority: 'P1', is_active: true },

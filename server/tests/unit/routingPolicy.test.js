@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseAgent, decideUnit } from '../../src/modules/routing/routingPolicy.js';
+import { chooseAgent, decideUnit } from '../../src/policies/routingPolicy.js';
 
 const routes = [
   { category_id: 1, unit_id: 10, unit_active: 1, category_active: 1, keywords: ['wifi', 'mất mạng'] },

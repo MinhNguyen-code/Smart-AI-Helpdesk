@@ -2,21 +2,25 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import session from 'express-session';
-import { DatabaseSessionStore } from './db/sessionStore.js';
 import rateLimit from 'express-rate-limit';
 import config from './config/index.js';
-import systemRoutes from './modules/system/systemRoutes.js';
-import ticketRoutes from './modules/ticketRoutes.js';
-import ruleRoutes from './modules/ruleRoutes.js';
-import notificationRoutes from './modules/notificationRoutes.js';
-import analyticsRoutes from './modules/analyticsRoutes.js';
-import userRoutes from './modules/userRoutes.js';
-import authRoutes from './modules/authRoutes.js';
-import routingRoutes from './modules/routing/routingRoutes.js';
+import { DatabaseSessionStore } from './db/sessionStore.js';
 import { csrfToken, verifyCsrf } from './middleware/csrf.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import analyticsRoutes from './routes/analyticsRoutes.js';
+import authRoutes from './routes/authRoutes.js';
+import notificationRoutes from './routes/notificationRoutes.js';
+import routingRoutes from './routes/routingRoutes.js';
+import ruleRoutes from './routes/ruleRoutes.js';
+import systemRoutes from './routes/systemRoutes.js';
+import ticketRoutes from './routes/ticketRoutes.js';
+import userRoutes from './routes/userRoutes.js';
 
 const app = express();
+
+if (config.isProduction || process.env.TRUST_PROXY === 'true') {
+  app.set('trust proxy', 1);
+}
 
 // Security HTTP headers
 app.use(
@@ -57,6 +61,22 @@ const apiLimiter = rateLimit({
     },
   },
 });
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: config.nodeEnv === 'test' ? 1000 : 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: {
+      message: 'Too many authentication attempts, please try again later.',
+      code: 'AUTH_RATE_LIMIT_EXCEEDED',
+      statusCode: 429,
+    },
+  },
+});
+
+app.use('/api/v1/auth', authLimiter);
 app.use('/api/', apiLimiter);
 
 // Session configuration

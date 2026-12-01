@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { classifyPriority } from '../src/modules/ticketPolicy.js';
+import { classifyPriority } from '../src/policies/ticketPolicy.js';
 
 // In-process scale check only. It does not exercise Express, MySQL or concurrent requests.
 const rules = Array.from({ length: 499 }, (_, index) => ({

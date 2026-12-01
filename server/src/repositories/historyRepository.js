@@ -9,7 +9,7 @@ export function listTicketHistory(ticketId, publicOnly = false, client = db) {
     .where('event.ticket_id', ticketId)
     .select('event.*');
   if (publicOnly) {
-    history.whereNot('event.event_type', 'ROUTED');
+    history.whereNotIn('event.event_type', ['ROUTED', 'SUBTASK_CREATED', 'SUBTASK_UPDATED']);
     // A comment event includes its actor, timestamp and comment ID. Only expose it when
     // the referenced comment is public; orphaned comment events remain staff-only.
     history.where(builder =>

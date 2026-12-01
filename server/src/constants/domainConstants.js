@@ -7,10 +7,23 @@ export const LEGACY_PRIORITY_MAP = Object.freeze({ URGENT: 'P1', NORMAL: 'P3' })
 export const IMPACT_LEVELS = Object.freeze(['individual', 'department', 'organization']);
 
 export const TICKET_STATUSES = Object.freeze(['OPEN', 'IN_PROGRESS', 'RESOLVED']);
-export const ACTIVE_TICKET_STATUSES = Object.freeze(['OPEN', 'IN_PROGRESS']);
+export const FIVE_STATE_TICKET_STATUSES = Object.freeze([
+  'OPEN',
+  'IN_PROGRESS',
+  'PENDING_USER',
+  'RESOLVED',
+  'CLOSED',
+]);
+export const ACTIVE_TICKET_STATUSES = Object.freeze(['OPEN', 'IN_PROGRESS', 'PENDING_USER']);
 export const STATUS_TRANSITIONS = Object.freeze({
   OPEN: 'IN_PROGRESS',
   IN_PROGRESS: 'RESOLVED',
+});
+export const FIVE_STATE_TRANSITIONS = Object.freeze({
+  OPEN: Object.freeze(['IN_PROGRESS']),
+  IN_PROGRESS: Object.freeze(['PENDING_USER', 'RESOLVED']),
+  PENDING_USER: Object.freeze(['IN_PROGRESS']),
+  RESOLVED: Object.freeze(['CLOSED', 'IN_PROGRESS']),
 });
 
 export const COMMENT_VISIBILITIES = Object.freeze(['public', 'internal']);
