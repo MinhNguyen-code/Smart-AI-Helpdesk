@@ -9,12 +9,13 @@ import {
   handleListTicketSubtasks,
   handleUpdateTicketSubtask,
 } from '../controllers/subtaskController.js';
-import { handleSimulateTicketTriage } from '../controllers/triageController.js';
+import { handleAskCopilot, handleSimulateTicketTriage } from '../controllers/triageController.js';
 import {
   handleAcknowledgeTicket,
   handleAssignTicket,
   handleCreateTicket,
   handleCreateTicketComment,
+  handleFindSimilarTickets,
   handleGetTicketDetail,
   handleListAgents,
   handleListCategories,
@@ -28,13 +29,15 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 
 const router = Router();
 
-router.use(['/tickets', '/categories', '/agents', '/triage'], requireAuth, requireActiveUser);
+router.use(['/tickets', '/categories', '/agents', '/triage', '/copilot'], requireAuth, requireActiveUser);
 
 router.post('/triage/simulate', asyncHandler(handleSimulateTicketTriage));
+router.post('/copilot/ask', asyncHandler(handleAskCopilot));
 router.get('/categories', asyncHandler(handleListCategories));
 router.get('/agents', asyncHandler(handleListAgents));
 
 router.get('/tickets', asyncHandler(handleListTickets));
+router.get('/tickets/similar', asyncHandler(handleFindSimilarTickets));
 router.post('/tickets', asyncHandler(handleCreateTicket));
 router.get('/tickets/:id', asyncHandler(handleGetTicketDetail));
 

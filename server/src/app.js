@@ -9,6 +9,7 @@ import { csrfToken, verifyCsrf } from './middleware/csrf.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
 import authRoutes from './routes/authRoutes.js';
+import chatRoutes from './routes/chatRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import routingRoutes from './routes/routingRoutes.js';
 import ruleRoutes from './routes/ruleRoutes.js';
@@ -50,7 +51,7 @@ app.use('/api/v1', systemRoutes);
 // Global rate limiting
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: config.nodeEnv === 'test' ? 1000 : 200,
+  max: config.isProduction ? 200 : 2000,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -64,7 +65,7 @@ const apiLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: config.nodeEnv === 'test' ? 1000 : 30,
+  max: config.isProduction ? 30 : 300,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -105,6 +106,7 @@ app.use('/api/v1', verifyCsrf, notificationRoutes);
 app.use('/api/v1', verifyCsrf, analyticsRoutes);
 app.use('/api/v1', verifyCsrf, userRoutes);
 app.use('/api/v1', verifyCsrf, routingRoutes);
+app.use('/api/v1', verifyCsrf, chatRoutes);
 
 // Fallback for root API probe
 app.get('/api', (req, res) => {

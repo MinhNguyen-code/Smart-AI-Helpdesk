@@ -157,7 +157,7 @@ describe('SmartCopilotWidget', () => {
 
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(
-        '/triage/simulate',
+        '/copilot/ask',
         expect.objectContaining({ method: 'POST' })
       )
     );

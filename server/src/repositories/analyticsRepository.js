@@ -16,7 +16,13 @@ export function getAnalyticsSummaryRow({ start, endExclusive }, client = db) {
     SUM(CASE WHEN status IN ('RESOLVED', 'CLOSED') THEN 1 ELSE 0 END) AS sla_evaluated,
     SUM(CASE WHEN status IN ('RESOLVED', 'CLOSED') AND first_response_at IS NOT NULL
       AND first_response_at <= response_deadline_at AND resolved_at <= resolution_deadline_at
-      THEN 1 ELSE 0 END) AS sla_compliant`)
+      THEN 1 ELSE 0 END) AS sla_compliant,
+    SUM(CASE WHEN status IN ('RESOLVED', 'CLOSED') THEN 1 ELSE 0 END) AS resolved_count,
+    SUM(CASE WHEN status IN ('OPEN', 'IN_PROGRESS', 'PENDING_USER') THEN 1 ELSE 0 END) AS open_backlog_count,
+    SUM(CASE WHEN (status IN ('RESOLVED', 'CLOSED') AND (first_response_at IS NULL OR first_response_at > response_deadline_at OR resolved_at > resolution_deadline_at))
+      OR (status IN ('OPEN', 'IN_PROGRESS') AND NOW() > resolution_deadline_at)
+      THEN 1 ELSE 0 END) AS sla_breached_count,
+    AVG(CASE WHEN sla_paused_seconds > 0 THEN sla_paused_seconds END) AS avg_sla_paused_seconds`)
     )
     .first();
 }

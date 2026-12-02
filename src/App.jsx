@@ -22,12 +22,14 @@ const PreviewDashboard = lazy(() => import('./features/dashboard/PreviewDashboar
 const RulesPage = lazy(() => import('./features/rules/RulesPage'));
 const UsersPage = lazy(() => import('./features/users/UsersPage'));
 const RoutingPage = lazy(() => import('./features/routing/RoutingPage'));
+const InternalChatPage = lazy(() => import('./features/chat/InternalChatPage'));
 
 const routeLabels = {
   '/': 'Tổng quan',
   '/kanban': 'Bảng điều khiển',
   '/tickets': 'Danh sách Ticket',
   '/tickets/new': 'Tạo yêu cầu mới',
+  '/chat': 'Trao đổi nội bộ',
   '/dashboard': 'Báo cáo hiệu suất',
   '/rules': 'Quy tắc & SLA',
   '/users': 'Quản trị người dùng',
@@ -621,9 +623,10 @@ export default function App() {
       {path === '/users' && admin && <Suspense fallback={<div className="loading" role="status">Đang tải trang người dùng…</div>}><UsersPage preview={preview} mutate={mutate} selfId={user?.id} /></Suspense>}
       {path === '/routing' && admin && <Suspense fallback={<div className="loading" role="status">Đang tải phân tuyến…</div>}><RoutingPage preview={preview} mutate={mutate} /></Suspense>}
       {path === '/dashboard' && admin && <Suspense fallback={<div className="loading">Đang tải báo cáo…</div>}>{preview ? <PreviewDashboard preview /> : <RealDashboard />}</Suspense>}
+      {path === '/chat' && <Suspense fallback={<div className="loading" role="status">Đang tải chat nội bộ…</div>}><InternalChatPage user={user} preview={preview} mutate={mutate} /></Suspense>}
       {['/rules', '/dashboard', '/users', '/routing'].includes(path) && !admin && <div className="empty" role="alert">Trang này dành cho quản trị viên.</div>}
       {path === '/simulation' && <Navigate replace to={url('/kanban')} />}
-      {!['/', '/kanban', '/tickets', '/tickets/new', '/rules', '/dashboard', '/users', '/routing', '/simulation'].includes(path) && (
+      {!['/', '/kanban', '/tickets', '/tickets/new', '/chat', '/rules', '/dashboard', '/users', '/routing', '/simulation'].includes(path) && (
         <div className="empty"><h1>Không tìm thấy trang</h1><Link to={url('/kanban')}>Về bảng ticket</Link></div>
       )}
 

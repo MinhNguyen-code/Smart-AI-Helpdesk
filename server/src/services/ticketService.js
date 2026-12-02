@@ -3,6 +3,7 @@ import { STAFF_ROLES, TICKET_PAGE_SIZE } from '../constants/domainConstants.js';
 import { db } from '../db/index.js';
 import { fail } from '../errors/AppError.js';
 import { hasRouting, routingEnabled, routingError } from '../policies/routingPolicy.js';
+import { detectOutageHotspots } from '../policies/outageDetectorPolicy.js';
 import { assertParentCanResolveWithSubtasks } from '../policies/subtaskPolicy.js';
 import {
   assertStatusTransition,
@@ -11,6 +12,7 @@ import {
   classifyPriority,
   fiveStateWorkflowEnabled,
 } from '../policies/ticketPolicy.js';
+import { getRecentTicketsForHotspotDetection } from '../repositories/analyticsRepository.js';
 import { listTicketAttachments } from '../repositories/attachmentRepository.js';
 import { insertAuditLog } from '../repositories/auditRepository.js';
 import {
@@ -35,6 +37,7 @@ import {
   filterTicketList,
   findAuthorizedTicketById,
   findAuthorizedTicketByIdForUpdate,
+  findSimilarAuthorizedTickets,
   findTicketByCodeAndReporter,
   findTicketById,
   findTicketByIdForUpdate,
@@ -71,6 +74,28 @@ export function getActiveCategories(database = db) {
 export function getActiveAgentsForStaff(user, database = db) {
   if (!STAFF_ROLES.includes(user.role)) fail(403, 'Staff role required');
   return listActiveItAgents(['id', 'full_name'], 'full_name', database);
+}
+
+export async function findSimilarTicketsForUser(user, rawQuery, database = db) {
+  const cleaned = String(rawQuery || '')
+    .replace(/[%_]/g, ' ')
+    .trim();
+  if (cleaned.length < 4) {
+    return { tickets: [], hotspots: [] };
+  }
+  const keywords = [...new Set(cleaned.split(/\s+/).filter(word => word.length >= 3))].slice(0, 4);
+  if (keywords.length === 0) {
+    return { tickets: [], hotspots: [] };
+  }
+  const [tickets, recentTickets] = await Promise.all([
+    findSimilarAuthorizedTickets(user, keywords, 3, database),
+    getRecentTicketsForHotspotDetection(new Date(Date.now() - 60 * 60000), database),
+  ]);
+  const hotspotReport = detectOutageHotspots(recentTickets, { windowMinutes: 60, minTicketCount: 3 });
+  return {
+    tickets,
+    hotspots: hotspotReport.hotspots.slice(0, 2),
+  };
 }
 
 export async function listTicketsForUser(user, options, filters = {}, database = db) {

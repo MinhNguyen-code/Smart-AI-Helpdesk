@@ -135,3 +135,12 @@ export function validateUploadedImageFile(file) {
   }
   return file;
 }
+
+export function validateSimilarTicketQuery(query = {}) {
+  const raw = query.q;
+  if (raw === undefined || raw === null) return '';
+  if (typeof raw !== 'string' || raw.length > 200) {
+    fail(400, 'Invalid similar ticket query');
+  }
+  return raw.trim();
+}

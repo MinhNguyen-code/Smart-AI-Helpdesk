@@ -10,16 +10,25 @@ import {
 
 export async function getAnalyticsSummary(dateRange, database = db) {
   const row = await getAnalyticsSummaryRow(dateRange, database);
+  const total = Number(row.total);
   const evaluated = Number(row.sla_evaluated || 0);
   const compliant = Number(row.sla_compliant || 0);
+  const resolvedCount = Number(row.resolved_count || 0);
   return {
-    total: Number(row.total),
+    total,
     mttaSeconds: row.mtta_seconds === null ? null : Number(row.mtta_seconds),
     firstResponseSeconds: row.first_response_seconds === null ? null : Number(row.first_response_seconds),
     mttrSeconds: row.mttr_seconds === null ? null : Number(row.mttr_seconds),
     slaEvaluated: evaluated,
     slaCompliant: compliant,
     slaCompliancePercent: evaluated ? Math.round((compliant / evaluated) * 10000) / 100 : null,
+    resolvedCount,
+    openBacklogCount: Number(row.open_backlog_count || 0),
+    slaBreachedCount: Number(row.sla_breached_count || 0),
+    avgSlaPausedSeconds: row.avg_sla_paused_seconds === null || row.avg_sla_paused_seconds === undefined
+      ? null
+      : Number(row.avg_sla_paused_seconds),
+    resolutionRatePercent: total ? Math.round((resolvedCount / total) * 10000) / 100 : null,
   };
 }
 

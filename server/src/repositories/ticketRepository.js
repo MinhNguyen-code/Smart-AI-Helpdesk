@@ -112,3 +112,17 @@ export function listActiveTicketsForUnit(unitId, client = db) {
 export function listTicketIdsPage(afterId = 0, limit = 100, client = db) {
   return client('tickets').where('id', '>', afterId).orderBy('id').limit(limit).select('id');
 }
+
+export function findSimilarAuthorizedTickets(user, keywords, limit = 3, client = db) {
+  if (!Array.isArray(keywords) || keywords.length === 0) return Promise.resolve([]);
+  return buildAuthorizedTicketQuery(client, user)
+    .whereIn('status', ACTIVE_TICKET_STATUSES)
+    .where(builder => {
+      keywords.forEach(word => {
+        builder.orWhere('title', 'like', `%${word}%`);
+      });
+    })
+    .orderBy('id', 'desc')
+    .limit(limit)
+    .select('id', 'ticket_code', 'title', 'status', 'priority', 'created_at');
+}

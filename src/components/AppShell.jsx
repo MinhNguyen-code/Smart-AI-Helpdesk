@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, Ticket, Kanban, Clock3, Users,
+  LayoutDashboard, Ticket, Kanban, Clock3, Users, MessageSquare,
   SlidersHorizontal, BarChart3, Headphones, GraduationCap, Workflow,
   ChevronLeft, ChevronRight, ChevronDown, Search, LogOut, Menu, Plus
 } from 'lucide-react';
@@ -192,6 +192,15 @@ export default function AppShell({
             >
               <Kanban size={18} aria-hidden="true" />
               {!collapsed && <span>Kanban</span>}
+            </NavLink>
+
+            <NavLink
+              to={url('/chat')}
+              className={path === '/chat' ? 'active' : ''}
+              title="Trao đổi nội bộ"
+            >
+              <MessageSquare size={18} aria-hidden="true" />
+              {!collapsed && <span>Trao đổi nội bộ</span>}
             </NavLink>
           </nav>
 

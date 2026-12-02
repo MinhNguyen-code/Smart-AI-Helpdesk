@@ -26,7 +26,19 @@ describe('RealDashboard', () => {
   it('renders outage hotspot warning banner when /analytics/hotspots detects a cluster', async () => {
     apiClient.mockImplementation(endpoint => {
       if (endpoint.includes('/summary')) {
-        return Promise.resolve({ total: 5, mttaSeconds: 120, mttrSeconds: 600, slaEvaluated: 2, slaCompliant: 2, slaCompliancePercent: 100 });
+        return Promise.resolve({
+          total: 5,
+          mttaSeconds: 120,
+          mttrSeconds: 600,
+          slaEvaluated: 2,
+          slaCompliant: 2,
+          slaCompliancePercent: 100,
+          resolvedCount: 2,
+          openBacklogCount: 3,
+          slaBreachedCount: 0,
+          avgSlaPausedSeconds: 300,
+          resolutionRatePercent: 40,
+        });
       }
       if (endpoint.includes('/hotspots')) {
         return Promise.resolve({
@@ -54,5 +66,8 @@ describe('RealDashboard', () => {
     await waitFor(() => expect(screen.getByText(/Cảnh báo nguy cơ sự cố diện rộng/)).toBeTruthy());
     expect(screen.getByText(/IT Mạng \(NETWORK\)/)).toBeTruthy();
     expect(screen.getByText(/4 ticket · 3 người báo/)).toBeTruthy();
+    expect(screen.getByText(/Chỉ số Độ tin cậy Hệ thống/)).toBeTruthy();
+    expect(screen.getByText('40%')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Xuất báo cáo CSV' })).toBeTruthy();
   });
 });

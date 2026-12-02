@@ -76,19 +76,20 @@ const SLA_BY_PRIORITY = {
 };
 
 async function simulateViaApi(payload) {
+  const body = JSON.stringify({ prompt: payload.description || payload.title || '' });
   try {
-    return await apiClient('/triage/simulate', {
+    return await apiClient('/copilot/ask', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body,
     });
   } catch (error) {
     if (error?.status === 403 || error?.code === 'CSRF_REJECTED') {
       const csrf = await apiClient('/auth/csrf');
       if (csrf?.csrfToken) {
-        return await apiClient('/triage/simulate', {
+        return await apiClient('/copilot/ask', {
           method: 'POST',
           headers: { 'X-CSRF-Token': csrf.csrfToken },
-          body: JSON.stringify(payload),
+          body,
         });
       }
     }
@@ -372,13 +373,13 @@ export default function SmartCopilotWidget({ preview = false, url }) {
 
             <form className="copilot-form" onSubmit={handleFormSubmit}>
               <label className="copilot-input-label">
-                <span>Mô tả triệu chứng sự cố CNTT</span>
+                <span>Mô tả triệu chứng sự cố CNTT ({prompt.length}/500)</span>
                 <textarea
                   rows={2}
                   aria-label="Mô tả triệu chứng sự cố CNTT"
                   placeholder="Nhập mô tả sự cố (VD: Phòng lab mất Wi-Fi và máy in không nhận lệnh)…"
                   value={prompt}
-                  maxLength={2000}
+                  maxLength={500}
                   onChange={event => setPrompt(event.target.value)}
                 />
               </label>
@@ -394,6 +395,16 @@ export default function SmartCopilotWidget({ preview = false, url }) {
 
             {result && (
               <div className="copilot-results" role="region" aria-label="Kết quả chẩn đoán Copilot">
+                {result.ai_answer && (
+                  <div className="copilot-card copilot-ai-card">
+                    <div className="copilot-card-head">
+                      <Sparkles size={15} aria-hidden="true" />
+                      <strong>Tư vấn AI theo ngữ cảnh dự án</strong>
+                      <span className="badge">{result.ai_source?.startsWith('gemini') ? 'Gemini AI' : 'Rule-based'}</span>
+                    </div>
+                    <p className="copilot-ai-text">{result.ai_answer}</p>
+                  </div>
+                )}
                 <div className="copilot-card copilot-triage-card">
                   <div className="copilot-card-head">
                     <ShieldAlert size={15} aria-hidden="true" />

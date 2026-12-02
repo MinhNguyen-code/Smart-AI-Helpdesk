@@ -52,6 +52,11 @@ const config = {
     password: process.env.SMTP_PASSWORD || '',
     from: process.env.SMTP_FROM || '',
   },
+  gemini: {
+    apiKey: process.env.GEMINI_API_KEY || '',
+    model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+    maxOutputTokens: Number(process.env.GEMINI_MAX_OUTPUT_TOKENS) || 350,
+  },
 };
 
 export default config;

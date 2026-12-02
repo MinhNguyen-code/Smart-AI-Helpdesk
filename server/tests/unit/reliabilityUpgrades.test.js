@@ -4,6 +4,7 @@ import { calculateSlaPauseExtension } from '../../src/policies/ticketPolicy.js';
 import { detectOutageHotspots } from '../../src/policies/outageDetectorPolicy.js';
 import { validateTriageSimulationInput } from '../../src/validators/triageValidator.js';
 import { validateHotspotQuery } from '../../src/validators/analyticsValidator.js';
+import { validateSimilarTicketQuery } from '../../src/validators/ticketValidator.js';
 
 test('Upgrade 1: validateTriageSimulationInput validates dry-run simulation payloads', () => {
   assert.deepEqual(
@@ -144,5 +145,13 @@ test('Upgrade 3: detectOutageHotspots identifies multi-user P1 spikes and distin
   assert.throws(() => validateHotspotQuery({ windowMinutes: '2' }), {
     statusCode: 400,
     code: 'INVALID_INPUT',
+  });
+});
+
+test('Error Prevention: validateSimilarTicketQuery trims valid queries and rejects oversized input', () => {
+  assert.equal(validateSimilarTicketQuery({ q: '  Lỗi Wi-Fi tầng 3  ' }), 'Lỗi Wi-Fi tầng 3');
+  assert.equal(validateSimilarTicketQuery({}), '');
+  assert.throws(() => validateSimilarTicketQuery({ q: 'a'.repeat(201) }), {
+    statusCode: 400,
   });
 });

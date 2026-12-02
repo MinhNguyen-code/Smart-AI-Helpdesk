@@ -4,6 +4,7 @@ import {
   addTicketCommentForUser,
   assignTicketForUser,
   createTicketForUser,
+  findSimilarTicketsForUser,
   getActiveAgentsForStaff,
   getActiveCategories,
   getTicketCommentsForUser,
@@ -16,6 +17,7 @@ import {
   validateAssignTicketInput,
   validateCreateCommentInput,
   validateCreateTicketInput,
+  validateSimilarTicketQuery,
   validateTicketRoutingStatusFilter,
   validateTicketStatusFilter,
   validateVersionedTicketInput,
@@ -27,6 +29,11 @@ export async function handleListCategories(req, res) {
 
 export async function handleListAgents(req, res) {
   res.json(await getActiveAgentsForStaff(req.user));
+}
+
+export async function handleFindSimilarTickets(req, res) {
+  const query = validateSimilarTicketQuery(req.query);
+  res.json(await findSimilarTicketsForUser(req.user, query));
 }
 
 export async function handleListTickets(req, res) {

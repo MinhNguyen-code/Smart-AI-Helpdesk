@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Paperclip, X } from 'lucide-react';
+import { apiClient } from '../../api/client';
 
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const maxImageBytes = 10 * 1024 * 1024;
@@ -14,10 +15,40 @@ export default function CreateTicket({ categories, onSubmit, onCancel, busy, pre
   const [formError, setFormError] = useState('');
   const [image, setImage] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [titleValue, setTitleValue] = useState(initialTitle);
+  const [similarHints, setSimilarHints] = useState({ tickets: [], hotspots: [] });
   const fileInputRef = useRef(null);
   const titleRef = useRef(null);
   const descriptionRef = useRef(null);
   const attempt = useRef(null);
+
+  useEffect(() => {
+    if (preview) return undefined;
+    const query = titleValue.trim();
+    if (query.length < 4) {
+      setSimilarHints({ tickets: [], hotspots: [] });
+      return undefined;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      apiClient(`/tickets/similar?q=${encodeURIComponent(query)}`)
+        .then(result => {
+          if (active && result && typeof result === 'object') {
+            setSimilarHints({
+              tickets: Array.isArray(result.tickets) ? result.tickets : [],
+              hotspots: Array.isArray(result.hotspots) ? result.hotspots : [],
+            });
+          }
+        })
+        .catch(() => {
+          if (active) setSimilarHints({ tickets: [], hotspots: [] });
+        });
+    }, 350);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [titleValue, preview]);
 
   useEffect(() => {
     if (!file) { setImage(''); return; }
@@ -62,8 +93,29 @@ export default function CreateTicket({ categories, onSubmit, onCancel, busy, pre
     <form className="ticket-form" onSubmit={submit}>
       {formError && <p className="field-error" role="alert">{formError}</p>}
       <label>Tiêu đề sự cố *
-        <input ref={titleRef} name="title" autoComplete="off" defaultValue={initialTitle} placeholder="Ví dụ: Không vào được hệ thống LMS…" required maxLength={255} onInput={() => setFormError('')} />
+        <input ref={titleRef} name="title" autoComplete="off" defaultValue={initialTitle} placeholder="Ví dụ: Không vào được hệ thống LMS…" required maxLength={255} onInput={event => { setFormError(''); setTitleValue(event.currentTarget.value); }} />
       </label>
+      {(similarHints.tickets.length > 0 || similarHints.hotspots.length > 0) && (
+        <aside className="panel similar-tickets-panel" role="status" aria-live="polite">
+          <strong>Phòng ngừa trùng lặp (Error Prevention)</strong>
+          {similarHints.hotspots.map(spot => (
+            <p key={`${spot.dimension}-${spot.id ?? spot.name}`} className="similar-hotspot-note">
+              Đang có sự cố diện rộng: <strong>{spot.name}</strong> ({spot.ticket_count} ticket trong {spot.window_minutes || 60} phút qua).
+            </p>
+          ))}
+          {similarHints.tickets.length > 0 && (
+            <ul className="similar-tickets-list">
+              {similarHints.tickets.map(item => (
+                <li key={item.id}>
+                  <span className={`badge ${item.priority}`}>{item.priority}</span>
+                  <span>{item.ticket_code} — {item.title}</span>
+                  <small>{item.status}</small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+      )}
       <div className="form-grid">
         <label>Mức độ ảnh hưởng *
           <select name="impact" defaultValue="individual"><option value="individual">Cá nhân</option><option value="department">Phòng ban</option><option value="organization">Toàn tổ chức</option></select>
