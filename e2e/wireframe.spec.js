@@ -75,13 +75,20 @@ test('core screens avoid page-level horizontal overflow at required widths', asy
 });
 
 test('user management preview adds an account without calling production authentication', async ({ page }) => {
+  const mutations = [];
+  page.on('request', request => {
+    if (!['GET', 'HEAD'].includes(request.method())) mutations.push(request.url());
+  });
   await page.goto('/users?preview=1');
   await expect(page.getByRole('heading', { name: 'Tài khoản và Vai trò' })).toBeVisible();
+  const rowsBefore = await page.getByRole('row').count();
   await page.getByRole('textbox', { name: 'Email' }).fill('new@example.invalid');
   await page.getByRole('combobox', { name: 'Vai trò' }).first().selectOption('IT_AGENT');
   await page.getByRole('button', { name: 'Phê duyệt' }).click();
-  await expect(page.getByText('new@example.invalid')).toBeVisible();
-  await expect(page.getByText('Đã thêm trong phiên mẫu.')).toBeVisible();
+  await expect(page.getByRole('row')).toHaveCount(rowsBefore + 1);
+  await expect(page.getByRole('row').filter({ hasText: 'Chờ đăng nhập Google' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Đã phê duyệt tài khoản.');
+  expect(mutations).toEqual([]);
 });
 
 test('Kanban priority filter and ticket image drop zone remain usable in preview', async ({ page }) => {

@@ -130,28 +130,28 @@ test('Routing HTTP/MySQL acceptance runs only in the isolated GitHub CI service'
       assert.ok(reviews.items.every(row => row.routing_status === 'REVIEW_REQUIRED'));
       assert.equal((await http(reporter, 'get', '/tickets?scope=mine')).status, 403);
       const publicQueue = ok(await http(outsider, 'get', '/tickets'));
-      assert.ok(publicQueue.items.some(row => row.id === first.id));
-      const publicTicket = publicQueue.items.find(row => row.id === first.id);
-      assert.equal(publicTicket.assignee_open_count, undefined); assert.equal(publicTicket.routing_explanation, undefined);
+      assert.ok(!publicQueue.items.some(row => row.id === first.id), 'out-of-team staff do not see another team\'s ticket');
+      const teamQueue = ok(await http(agentB, 'get', '/tickets'));
+      assert.ok(teamQueue.items.some(row => row.id === first.id));
       const availability = ok(await http(agentA, 'get', '/routing/me'));
       assert.equal(availability.open_count, own.total); assert.equal(availability.capacity, 8);
     });
 
-    await t.test('Shared queue permits public reading but blocks out-of-team processing and private history', async () => {
+    await t.test('Team scope protects ticket reads while separating public and internal content', async () => {
       const internal = ok(await http(agentA, 'post', `/tickets/${first.id}/comments`, { message: 'CI private network note', visibility: 'internal' }), 201);
       const publicReply = ok(await http(agentA, 'post', `/tickets/${first.id}/comments`, { message: 'CI public response' }), 201);
       await db('ticket_history').insert({ ticket_id: first.id, actor_id: agentA.id, event_type: 'COMMENT_ADDED', new_value: '999999999' });
-      assert.ok((await http(outsider, 'get', '/tickets')).body.items.some(row => row.id === first.id));
-      for (const who of [outsider, reporter]) {
-        const detail = ok(await http(who, 'get', `/tickets/${first.id}`));
-        assert.equal(detail.routing_evidence, undefined);
-        assert.ok(detail.comments.some(row => row.id === publicReply.id)); assert.ok(!detail.comments.some(row => row.id === internal.id));
-        assert.ok(!detail.history.some(row => row.event_type === 'ROUTED' || row.event_type === 'COMMENT_ADDED' && row.new_value !== String(publicReply.id)));
-        assert.ok(!(await http(who, 'get', `/tickets/${first.id}/comments`)).body.some(row => row.id === internal.id));
-      }
+      assert.ok(!(await http(outsider, 'get', '/tickets')).body.items.some(row => row.id === first.id));
+      assert.equal((await http(outsider, 'get', `/tickets/${first.id}`)).status, 404);
+      assert.equal((await http(outsider, 'get', `/tickets/${first.id}/comments`)).status, 404);
+      const reporterDetail = ok(await http(reporter, 'get', `/tickets/${first.id}`));
+      assert.equal(reporterDetail.routing_evidence, undefined);
+      assert.ok(reporterDetail.comments.some(row => row.id === publicReply.id)); assert.ok(!reporterDetail.comments.some(row => row.id === internal.id));
+      assert.ok(!reporterDetail.history.some(row => row.event_type === 'ROUTED' || row.event_type === 'COMMENT_ADDED' && row.new_value !== String(publicReply.id)));
+      assert.ok(!(await http(reporter, 'get', `/tickets/${first.id}/comments`)).body.some(row => row.id === internal.id));
       const colleague = ok(await http(agentB, 'get', `/tickets/${first.id}`));
       assert.ok(colleague.comments.some(row => row.id === internal.id)); assert.equal(colleague.routing_permissions.can_handle, false);
-      for (const who of [outsider, agentB]) {
+      for (const who of [agentB]) {
         for (const [method, endpoint, body] of [
           ['post', 'acknowledge', { version: first.version }], ['patch', 'status', { version: first.version, status: 'IN_PROGRESS' }],
           ['post', 'comments', { message: 'Forbidden' }], ['post', 'comments', { message: 'Forbidden', visibility: 'internal' }],
@@ -160,10 +160,18 @@ test('Routing HTTP/MySQL acceptance runs only in the isolated GitHub CI service'
         const upload = await http(who, 'post', `/tickets/${first.id}/attachments`).attach('file', Buffer.from([137,80,78,71,13,10,26,10,0]), { filename: 'ci.png', contentType: 'image/png' });
         assert.equal(upload.status, 403);
       }
+      for (const [method, endpoint, body] of [
+        ['post', 'acknowledge', { version: first.version }], ['patch', 'status', { version: first.version, status: 'IN_PROGRESS' }],
+        ['post', 'comments', { message: 'Forbidden' }], ['post', 'comments', { message: 'Forbidden', visibility: 'internal' }],
+        ['patch', 'assign', { assignee_id: outsider.id, version: first.version }],
+      ]) assert.equal((await http(outsider, method, `/tickets/${first.id}/${endpoint}`, body)).status, 404);
+      const outOfTeamUpload = await http(outsider, 'post', `/tickets/${first.id}/attachments`).attach('file', Buffer.from([137,80,78,71,13,10,26,10,0]), { filename: 'ci.png', contentType: 'image/png' });
+      assert.equal(outOfTeamUpload.status, 404);
       assert.equal((await http(stranger, 'get', `/tickets/${first.id}`)).status, 404);
       const uploaded = ok(await http(reporter, 'post', `/tickets/${first.id}/attachments`).attach('file', Buffer.from([137,80,78,71,13,10,26,10,0]), { filename: 'ci.png', contentType: 'image/png' }), 201);
       uploads.push((await db('ticket_attachments').where('id', uploaded.id).first()).stored_filename);
-      assert.equal((await http(outsider, 'get', `/tickets/${first.id}/attachments/${uploaded.id}`)).status, 200);
+      assert.equal((await http(agentB, 'get', `/tickets/${first.id}/attachments/${uploaded.id}`)).status, 200);
+      assert.equal((await http(outsider, 'get', `/tickets/${first.id}/attachments/${uploaded.id}`)).status, 404);
       ok(await http(reporter, 'post', `/tickets/${first.id}/comments`, { message: 'CI reporter follow-up' }), 201);
       ok(await http(agentA, 'post', `/tickets/${first.id}/acknowledge`, { version: 1 }));
       assert.equal((await http(agentA, 'post', `/tickets/${first.id}/acknowledge`, { version: 1 })).status, 409);
@@ -183,8 +191,16 @@ test('Routing HTTP/MySQL acceptance runs only in the isolated GitHub CI service'
       const audit = await db('audit_logs').where({ action: 'TICKET_ROUTED', entity_id: String(first.id) }).first();
       assert.equal(parse(audit.safe_metadata).reason, command.reason);
       const inProgress = ok(await http(outsider, 'patch', `/tickets/${first.id}/status`, { version: changed.version, status: 'IN_PROGRESS' }));
-      ok(await http(outsider, 'patch', `/tickets/${first.id}/status`, { version: inProgress.version, status: 'RESOLVED' }));
-      assert.equal((await http(admin, 'patch', `/tickets/${first.id}/routing`, { ...command, version: inProgress.version + 1 })).status, 409);
+      const work = ok(await http(outsider, 'get', `/tickets/${first.id}/work`));
+      ok(await http(outsider, 'put', `/tickets/${first.id}/work`, {
+        version: work.record?.version || 0, ticket_version: work.ticket_version, template_key: work.template_key,
+        diagnosis: 'CI verified the reproduced connectivity symptom.', root_cause: 'CI records the confirmed test cause.',
+        actions_taken: 'CI test action is recorded with its evidence.', verification: 'CI confirmed the original test works.',
+        public_summary: 'CI verified the test resolution for its reporter.', checks: work.templates[work.template_key].checks.map(item => ({ key: item.key, result: 'DONE', note: 'CI check passed' })),
+      }));
+      const readyTicket = await ticketRow(first.id);
+      const resolved = ok(await http(outsider, 'patch', `/tickets/${first.id}/status`, { version: readyTicket.version, status: 'RESOLVED' }));
+      assert.equal((await http(admin, 'patch', `/tickets/${first.id}/routing`, { ...command, version: resolved.version })).status, 409);
     });
 
     await t.test('Members change only their own availability; occupied membership and unit cannot disappear', async () => {
