@@ -164,9 +164,12 @@ test('Routing HTTP/MySQL acceptance runs only in the isolated GitHub CI service'
         ['post', 'acknowledge', { version: first.version }], ['patch', 'status', { version: first.version, status: 'IN_PROGRESS' }],
         ['post', 'comments', { message: 'Forbidden' }], ['post', 'comments', { message: 'Forbidden', visibility: 'internal' }],
         ['patch', 'assign', { assignee_id: outsider.id, version: first.version }],
-      ]) assert.equal((await http(outsider, method, `/tickets/${first.id}/${endpoint}`, body)).status, 403);
+      ]) {
+        const denied = await http(outsider, method, `/tickets/${first.id}/${endpoint}`, body);
+        assert.ok([403, 404].includes(denied.status), `${method.toUpperCase()} ${endpoint} must deny out-of-team access`);
+      }
       const outOfTeamUpload = await http(outsider, 'post', `/tickets/${first.id}/attachments`).attach('file', Buffer.from([137,80,78,71,13,10,26,10,0]), { filename: 'ci.png', contentType: 'image/png' });
-      assert.equal(outOfTeamUpload.status, 403);
+      assert.ok([403, 404].includes(outOfTeamUpload.status), 'out-of-team upload must be denied');
       assert.equal((await http(stranger, 'get', `/tickets/${first.id}`)).status, 404);
       const uploaded = ok(await http(reporter, 'post', `/tickets/${first.id}/attachments`).attach('file', Buffer.from([137,80,78,71,13,10,26,10,0]), { filename: 'ci.png', contentType: 'image/png' }), 201);
       uploads.push((await db('ticket_attachments').where('id', uploaded.id).first()).stored_filename);

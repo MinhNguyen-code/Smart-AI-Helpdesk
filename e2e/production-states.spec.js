@@ -142,6 +142,11 @@ test('production Dashboard displays an API error and retries successfully', asyn
 test('production Login keeps the approved illustration without downloading the retired SupportScene module', async ({ page }) => {
   const sceneRequests = [];
   page.on('request', request => { if (/SupportScene-[^/]+\.js/.test(request.url())) sceneRequests.push(request.url()); });
+  await page.route('**/api/v1/auth/me', route => route.fulfill({
+    status: 401,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: { message: 'Unauthenticated' } }),
+  }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/login');
   await expect(page.locator('.login-hero-illustration svg')).toBeAttached();
