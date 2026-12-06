@@ -25,6 +25,7 @@ async function fixtures(page, role = 'ADMIN') {
     if (path.startsWith('/notifications')) return send({ items: [], unreadCount: 0 });
     if (path === '/routing/capabilities') return send({ enabled: true });
     if (path === '/routing/me') return send({ enabled: true, version: 7, units: [{ id: 2, name: 'Ứng dụng / LMS', is_available: true }] });
+    if (path === '/chat/management/channels') return send([]);
     if (path === '/routing/settings') {
       if (req.method() === 'PUT') {
         if (state.nextConflict) { state.nextConflict = false; return send({ error: { message: 'Cấu hình đã thay đổi; tải lại trước khi lưu.' } }, 409); }
@@ -39,8 +40,8 @@ async function fixtures(page, role = 'ADMIN') {
       priority: 'P3', impact: 'individual', version: 3, owner_unit_id: 1, owner_unit_name: 'IT Mạng', routing_status: 'ASSIGNED',
       routing_permissions: { can_handle: false, can_attach: false, can_assign: false, can_route: false, can_read_internal: false },
       comments: [{ id: 1, message: 'Đội mạng đang kiểm tra kết nối.', visibility: 'public', author_name: agents[0].full_name }], history: [], attachments: [] };
-    if (path === '/tickets') return send({ items: state.role === 'IT_AGENT' ? [ticket] : [], total: state.role === 'IT_AGENT' ? 1 : 0, page: 1, pageSize: 30, routing: true });
-    if (path === '/tickets/900') return send(ticket);
+    if (path === '/tickets') return send({ items: [], total: 0, page: 1, pageSize: 30, routing: true });
+    if (path === '/tickets/900') return state.role === 'ADMIN' ? send(ticket) : send({ error: { message: 'Not found' } }, 404);
     // Fail closed: never pass an unexpected fixture request to a local backend.
     return send({ error: { message: `Unexpected UI fixture endpoint ${req.method()} ${path}` } }, 501);
   });
@@ -65,19 +66,16 @@ test('Admin saves actual memberships/category routes, reads them back and retain
   state.nextConflict = true;
   await page.getByLabel('Tên nhóm NETWORK').fill('Nhóm mạng ca sáng');
   await page.getByRole('button', { name: 'Lưu cấu hình phân tuyến' }).click();
-  await expect(page.getByRole('alert')).toContainText('Cấu hình đã thay đổi');
+  await expect(page.getByRole('alert').filter({ hasText: 'Cấu hình đã thay đổi' })).toBeVisible();
   await expect(page.getByLabel('Tên nhóm NETWORK')).toHaveValue('Nhóm mạng ca sáng');
   await expect(page.getByRole('button', { name: 'Lưu cấu hình phân tuyến' })).toBeDisabled();
 });
 
-test('Outside-team agent reads the shared queue without processing or admin controls', async ({ page }) => {
+test('Outside-team agent cannot see another team ticket or admin controls', async ({ page }) => {
   const state = await fixtures(page, 'IT_AGENT');
   await page.goto('/kanban');
-  await page.getByRole('button').filter({ hasText: 'Wifi phòng học mất kết nối' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('IT Mạng', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('combobox', { name: 'Trạng thái', exact: true })).toBeDisabled();
-  for (const name of ['Xác nhận tiếp nhận', 'Gửi phản hồi', 'Tải ảnh lên', 'Lưu phân công']) await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button').filter({ hasText: 'Wifi phòng học mất kết nối' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Phân tuyến & đội hỗ trợ', exact: true })).toHaveCount(0);
   expect(state.writes).toHaveLength(0);
   await page.screenshot({ path: 'docs/screenshots/ticket-routing-2026-11-25/agent-read-only.png', fullPage: true });
@@ -94,7 +92,7 @@ for (const [width, height] of [[1440, 900], [768, 1024], [390, 844]]) {
   });
 }
 
-test('Reporter can choose automatic category from the real creation screen', async ({ page }) => {
+test('Reporter can choose automatic category on direct navigation to the creation screen', async ({ page }) => {
   await fixtures(page, 'END_USER'); await page.goto('/tickets/new');
   await expect(page.getByLabel('Danh mục *')).toHaveValue('auto');
   await expect(page.getByRole('option', { name: 'Tự động phân loại' })).toHaveCount(1);

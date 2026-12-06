@@ -174,6 +174,15 @@ function AppContent() {
   const admin = user?.role === 'ADMIN' || (preview && previewRole === 'ADMIN');
 
   useEffect(() => {
+    if (preview || path !== '/tickets/new' || routingAvailable || !user) return;
+    let active = true;
+    apiClient('/routing/capabilities')
+      .then(capabilities => { if (active) setRoutingAvailable(capabilities.enabled === true); })
+      .catch(() => { if (active) setRoutingAvailable(false); });
+    return () => { active = false; };
+  }, [path, preview, routingAvailable, user]);
+
+  useEffect(() => {
     if (preview) { setUser({ id: previewRole==='ADMIN'?1:previewRole==='IT_AGENT'?2:3, role:previewRole, full_name:previewRole==='END_USER'?'Minh An':previewRole==='IT_AGENT'?'Kỹ thuật viên mẫu':'Quản trị viên mẫu' }); setChecking(false); return; }
     let active = true;
     setChecking(true);

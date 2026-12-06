@@ -164,9 +164,9 @@ test('Routing HTTP/MySQL acceptance runs only in the isolated GitHub CI service'
         ['post', 'acknowledge', { version: first.version }], ['patch', 'status', { version: first.version, status: 'IN_PROGRESS' }],
         ['post', 'comments', { message: 'Forbidden' }], ['post', 'comments', { message: 'Forbidden', visibility: 'internal' }],
         ['patch', 'assign', { assignee_id: outsider.id, version: first.version }],
-      ]) assert.equal((await http(outsider, method, `/tickets/${first.id}/${endpoint}`, body)).status, 404);
+      ]) assert.equal((await http(outsider, method, `/tickets/${first.id}/${endpoint}`, body)).status, 403);
       const outOfTeamUpload = await http(outsider, 'post', `/tickets/${first.id}/attachments`).attach('file', Buffer.from([137,80,78,71,13,10,26,10,0]), { filename: 'ci.png', contentType: 'image/png' });
-      assert.equal(outOfTeamUpload.status, 404);
+      assert.equal(outOfTeamUpload.status, 403);
       assert.equal((await http(stranger, 'get', `/tickets/${first.id}`)).status, 404);
       const uploaded = ok(await http(reporter, 'post', `/tickets/${first.id}/attachments`).attach('file', Buffer.from([137,80,78,71,13,10,26,10,0]), { filename: 'ci.png', contentType: 'image/png' }), 201);
       uploads.push((await db('ticket_attachments').where('id', uploaded.id).first()).stored_filename);
@@ -199,7 +199,7 @@ test('Routing HTTP/MySQL acceptance runs only in the isolated GitHub CI service'
         public_summary: 'CI verified the test resolution for its reporter.', checks: work.templates[work.template_key].checks.map(item => ({ key: item.key, result: 'DONE', note: 'CI check passed' })),
       }));
       const readyTicket = await ticketRow(first.id);
-      const resolved = ok(await http(outsider, 'patch', `/tickets/${first.id}/status`, { version: readyTicket.version, status: 'RESOLVED' }));
+      const resolved = ok(await http(outsider, 'patch', `/tickets/${first.id}/status`, { version: readyTicket.version, status: 'RESOLVED', message: 'PUBLIC_HANDOVER: CI verified the network connection and its follow-up.' }));
       assert.equal((await http(admin, 'patch', `/tickets/${first.id}/routing`, { ...command, version: resolved.version })).status, 409);
     });
 
@@ -290,6 +290,8 @@ test('Routing HTTP/MySQL acceptance runs only in the isolated GitHub CI service'
       // All fixture writes/deletions are behind the CI/environment + real identity guards above.
       if (baseline) {
         await db('notifications').whereIn('ticket_id', tickets).delete();
+        await db('ticket_work_entries').whereIn('ticket_id', tickets).delete();
+        await db('ticket_work_records').whereIn('ticket_id', tickets).delete();
         await db('tickets').whereIn('id', tickets).delete();
         await db('audit_logs').whereIn('actor_id', people).delete();
         await db('category_unit_routes').whereIn('category_id', categories).delete();
