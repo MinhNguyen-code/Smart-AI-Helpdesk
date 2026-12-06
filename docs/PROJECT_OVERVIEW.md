@@ -104,7 +104,7 @@ Routes (server/src/routes/*.js)
    - Frontend (`src/features/chat/InternalChatPage.jsx`, `AppShell.jsx`, `App.jsx`): hỗ trợ chọn người nhận cụ thể hoặc gửi chung, auto-polling 4 giây, hoạt động cả ở chế độ xem mẫu (`?preview=1`).
 
 ### 4.3 Quản trị, GitHub & Môi trường
-- **Đồng bộ tài khoản Google OAuth trên `development`:** kích hoạt 8 tài khoản thực tế (`binmin109@gmail.com` ADMIN, `nguyenbinhminh.2221.vn@gmail.com` ADMIN, `nguyenbinhminh.1009.vn@gmail.com` IT_AGENT, `theundertaker1133@gmail.com` IT_AGENT, `nguyenhuuducanh2004@gmail.com` IT_AGENT, `nguyenbinhminh.2006.vn@gmail.com` END_USER, `dinhthanh23092006@gmail.com` END_USER, `nonamevn1302@gmail.com` END_USER).
+- **Đồng bộ tài khoản Google OAuth trên `development`:** kích hoạt 8 tài khoản thực tế (`<OWNER_APPROVED_EMAIL>` ADMIN, `<OWNER_APPROVED_EMAIL>` ADMIN, `<OWNER_APPROVED_EMAIL>` IT_AGENT, `<OWNER_APPROVED_EMAIL>` IT_AGENT, `<OWNER_APPROVED_EMAIL>` IT_AGENT, `<OWNER_APPROVED_EMAIL>` END_USER, `<OWNER_APPROVED_EMAIL>` END_USER, `<OWNER_APPROVED_EMAIL>` END_USER).
 - **Cấu hình `.env` local:** chạy trên `http://localhost:5173` với `VITE_API_BASE_URL=/api/v1`, `GEMINI_MODEL=gemini-3.8-flash`, và đã gỡ sạch công cụ tunnel tạm `cloudflared` khỏi máy.
 - **GitHub (`origin/main`):** đã đưa code lên nhánh mặc định `main` qua các commit `2f03739`, `2a104f5`, `90c7f38` (đợt cập nhật mới nhất gồm Duplicate Prevention, Reliability KPIs/CSV, Gemini Copilot & Internal Chat đang sẵn sàng trên working tree để commit khi chốt).
 

@@ -1,5 +1,7 @@
 # Smart IT Helpdesk — hệ thiết kế giao diện
 
+> Phạm vi 2.0 (03/12/2026): Light/Dark chung qua ThemeProvider, public/theme-init.js và src/styles/theme.css, nạp sau các stylesheet bên dưới. Light tokens/bảy ảnh gốc tiếp tục làm cơ sở. Module mới dùng biến --bg/--ink/--border/--accent, responsive/focus/error/unsupported, không menu chưa hoạt động. Trạng thái thật: IMPLEMENTATION_STATUS.md.
+
 **Cập nhật:** 19/11/2026. Bảy ảnh trong `Wireframe/` là tham chiếu chính và không bị chỉnh sửa. CSS nền nằm trong `src/styles/design-system.css`, nạp sau `src/index.css`; `src/styles/frosted-glass.css` hoàn thiện giao diện sáng. `src/styles/login-refresh.css` được nạp cuối và chỉ áp dụng cho Login. Các tên màu tương ứng cũng có trong `tailwind.config.js`.
 
 ## Hướng thiết kế

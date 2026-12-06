@@ -105,6 +105,10 @@ export function listAssignableUnitAgents(unitId, excludeUserId, client = db) {
     .orderBy('agent.id');
 }
 
+export function listRoutingUnitsByIds(unitIds,client=db){return client('support_units').whereIn('id',unitIds).select('id','name','code');}
+export function listRoutingMembershipsForUser(userId,unitIds,client=db){return client('support_unit_memberships').where('user_id',userId).whereIn('unit_id',unitIds).select('unit_id');}
+export function listAssignableAgentsByUnits(unitIds,client=db){return client('support_unit_memberships as member').join('users as agent','agent.id','member.user_id').whereIn('member.unit_id',unitIds).where({'member.is_available':true,'agent.is_active':true,'agent.role':'IT_AGENT'}).select('member.unit_id','agent.id','agent.full_name').orderBy('agent.id');}
+
 export function pluckUnitRecipientAgentIds(unitId, assigneeId = null, client = db) {
   const query = client('support_unit_memberships as member')
     .join('users as agent', 'agent.id', 'member.user_id')

@@ -8,6 +8,7 @@ import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { normalizePhrase } from '../../src/policies/ticketPolicy.js';
+import {workTemplates} from '../../src/policies/ticketWorkPolicy.js';
 
 // The fixture exists only in this test process; there is no application login bypass.
 process.env.NODE_ENV = 'test';
@@ -114,13 +115,19 @@ test('HTTP creates a classified ticket, enforces ownership and persists lifecycl
     const deniedAck = await request(app).post(`/api/v1/tickets/${ticketId}/acknowledge`).set('Cookie', reporter)
       .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 1 });
     assert.equal(deniedAck.status, 403);
+    assert.equal((await request(app).post(`/api/v1/tickets/${ticketId}/acknowledge`).set('Cookie', agent)
+      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({version:1})).status,403);
+    const assignment = await request(app).patch(`/api/v1/tickets/${ticketId}/assign`).set('Cookie', agent)
+      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ assignee_id: userIds[2], version: 1 });
+    assert.equal(assignment.status, 200);
+    assert.equal(assignment.body.assignee_id, userIds[2]);
     const acknowledged = await request(app).post(`/api/v1/tickets/${ticketId}/acknowledge`).set('Cookie', agent)
-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 1 });
+      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 2 });
     assert.equal(acknowledged.status, 200);
     assert.ok(acknowledged.body.acknowledged_at);
     assert.equal(acknowledged.body.first_response_at, null);
     assert.equal((await request(app).post(`/api/v1/tickets/${ticketId}/acknowledge`).set('Cookie', agent)
-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 2 })).status, 409);
+      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ version: 3 })).status, 409);
     const reply = await request(app).post(`/api/v1/tickets/${ticketId}/comments`).set('Cookie', agent)
       .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ message: 'Đang xử lý' });
     assert.equal(reply.status, 201);
@@ -148,14 +155,17 @@ test('HTTP creates a classified ticket, enforces ownership and persists lifecycl
       && event.new_value === String(reply.body.id)));
     assert.ok(!ownerDetail.body.history.some(event => event.event_type === 'COMMENT_ADDED'
       && event.new_value === String(internal.body.id)));
-    const assignment = await request(app).patch(`/api/v1/tickets/${ticketId}/assign`).set('Cookie', agent)
-      .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ assignee_id: userIds[2], version: 2 });
-    assert.equal(assignment.status, 200);
-    assert.equal(assignment.body.assignee_id, userIds[2]);
     assert.equal((await request(app).patch(`/api/v1/tickets/${ticketId}/status`).set('Cookie', agent).send({ status: 'IN_PROGRESS', version: 1 })).status, 403);
-    for (const [version, status] of [[3, 'IN_PROGRESS'], [4, 'RESOLVED']]) {
+    for (const [version, status] of [[3, 'IN_PROGRESS'], [5, 'RESOLVED']]) {
+      if(status==='RESOLVED'){
+        const saved=await request(app).put(`/api/v1/tickets/${ticketId}/work`).set('Cookie',agent)
+          .set('Origin',config.clientUrl).set('X-CSRF-Token',unique).send({version:0,ticket_version:4,template_key:'GENERAL',
+            diagnosis:'Đã kiểm tra triệu chứng trên thiết bị kiểm thử.',root_cause:'Đã xác định cấu hình kết nối không phù hợp.',actions_taken:'Đã khôi phục cấu hình đúng và lưu bằng chứng.',verification:'Đã kiểm tra lại thao tác ban đầu thành công.',public_summary:'Thiết bị hoạt động trở lại; mời bạn kiểm tra.',
+            checks:workTemplates.GENERAL.checks.map(row=>({key:row.key,result:'DONE',note:''}))});
+        assert.equal(saved.status,200);assert.equal(saved.body.readiness.ready,true);
+      }
       const changed = await request(app).patch(`/api/v1/tickets/${ticketId}/status`).set('Cookie', agent)
-        .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ status, version });
+        .set('Origin', config.clientUrl).set('X-CSRF-Token', unique).send({ status, version,...(status==='RESOLVED'?{message:'Thiết bị hoạt động trở lại; mời bạn kiểm tra.'}:{}) });
       assert.equal(changed.status, 200);
     }
     assert.equal((await db('tickets').where('id', ticketId).first()).status, 'RESOLVED');
@@ -172,6 +182,8 @@ test('HTTP creates a classified ticket, enforces ownership and persists lifecycl
       resolution_minutes: originalPolicy.resolution_minutes, is_active: originalPolicy.is_active });
     for (const sid of sessionIds) await promisify(store.destroy.bind(store))(sid);
     if (ticketId) {
+      await db('ticket_work_entries').where('ticket_id',ticketId).delete();
+      await db('ticket_work_records').where('ticket_id',ticketId).delete();
       await db('notifications').where('ticket_id', ticketId).delete();
       await db('audit_logs').where({ entity_type: 'ticket', entity_id: String(ticketId) }).delete();
       await db('tickets').where('id', ticketId).delete();

@@ -1,4 +1,5 @@
 import { allowedActions, isReporter, requiresOverride, workflowError } from './ticketWorkflowPolicy.js';
+import {assertServiceApproval} from './serviceApprovalPolicy.js';
 
 const reject = (status, code, message) => { throw workflowError(status, code, message); };
 const invalid = message => reject(400, 'INVALID_INPUT', message);
@@ -40,6 +41,7 @@ export function planTicketMutation(user, ticket, operation, input = {}, options 
     if (!['public', 'internal'].includes(visibility)) invalid('Invalid comment visibility');
     action = visibility === 'public' ? 'reply_public' : 'reply_internal';
   }
+  assertServiceApproval(ticket,action);
   if (!allowedActions(user, ticket, options).includes(action)) reject(403, 'ACTION_FORBIDDEN', 'Action is not allowed for this ticket');
 
   const changes = {};

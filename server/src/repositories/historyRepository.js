@@ -6,10 +6,10 @@ export function insertTicketHistory(fields, client = db) {
 
 export function listTicketHistory(ticketId, publicOnly = false, client = db) {
   const history = client('ticket_history as event')
-    .where('event.ticket_id', ticketId)
-    .select('event.*');
+    .where('event.ticket_id', ticketId);
   if (publicOnly) {
-    history.whereNotIn('event.event_type', ['ROUTED', 'SUBTASK_CREATED', 'SUBTASK_UPDATED']);
+    history.select('event.id','event.ticket_id','event.event_type','event.old_value','event.new_value','event.created_at');
+    history.whereIn('event.event_type', ['CREATED','ACKNOWLEDGED','ASSIGNED','STATUS_CHANGED','ATTACHMENT_ADDED','COMMENT_ADDED','INFORMATION_REQUESTED','WORK_RESUMED','RESOLVED','REOPENED','CLOSED']);
     // A comment event includes its actor, timestamp and comment ID. Only expose it when
     // the referenced comment is public; orphaned comment events remain staff-only.
     history.where(builder =>
@@ -21,6 +21,6 @@ export function listTicketHistory(ticketId, publicOnly = false, client = db) {
           .where('visible_comment.visibility', 'public')
       )
     );
-  }
+  } else history.select('event.*');
   return history.orderBy('event.id');
 }

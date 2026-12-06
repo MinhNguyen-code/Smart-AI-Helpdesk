@@ -4,6 +4,7 @@ import {
   getAnalyticsHotspots,
   getAnalyticsPriorities,
   getAnalyticsSummary,
+  getAnalyticsReport,
 } from '../services/analyticsService.js';
 import {
   validateAnalyticsDateRange,
@@ -14,6 +15,8 @@ export async function handleGetAnalyticsSummary(req, res) {
   const dateRange = validateAnalyticsDateRange(req.query);
   res.json(await getAnalyticsSummary(dateRange));
 }
+
+export async function handleGetAnalyticsReport(req,res){const range=validateAnalyticsDateRange(req.query);res.json(await getAnalyticsReport(req.user,range));}
 
 export async function handleGetAnalyticsDaily(req, res) {
   const dateRange = validateAnalyticsDateRange(req.query);

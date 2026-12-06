@@ -1,0 +1,13 @@
+import {Router} from 'express';
+import {requireAuth,requireActiveUser,requireRole} from '../middleware/authMiddleware.js';
+import {asyncHandler} from '../utils/asyncHandler.js';
+import {catalogId,validateService,validateServiceRequest,validateApproval} from '../validators/catalogValidator.js';
+import {catalogList,catalogOptions,saveService,createServiceRequest,decideServiceApproval} from '../services/catalogService.js';
+const router=Router();router.use(['/catalog','/service-approvals'],requireAuth,requireActiveUser);
+router.get('/catalog',asyncHandler(async(req,res)=>res.json(await catalogList(req.user,req.query))));
+router.get('/catalog/options',requireRole('ADMIN'),asyncHandler(async(req,res)=>res.json(await catalogOptions(req.user))));
+router.post('/catalog',requireRole('ADMIN'),asyncHandler(async(req,res)=>res.status(201).json(await saveService(req.user,null,validateService(req.body)))));
+router.put('/catalog/:id',requireRole('ADMIN'),asyncHandler(async(req,res)=>res.json(await saveService(req.user,catalogId(req.params.id),validateService(req.body,true)))));
+router.post('/catalog/:id/requests',asyncHandler(async(req,res)=>{const result=await createServiceRequest(req.user,catalogId(req.params.id),validateServiceRequest(req.body));res.status(result._replayed?200:201).json(result);}));
+router.post('/service-approvals/:id',requireRole('ADMIN'),asyncHandler(async(req,res)=>res.json(await decideServiceApproval(req.user,catalogId(req.params.id),validateApproval(req.body)))));
+export default router;

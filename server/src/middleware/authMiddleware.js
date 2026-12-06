@@ -24,7 +24,7 @@ export function requireAuth(req, res, next) {
  * @param {...string} allowedRoles - Array of allowed roles ('ADMIN', 'IT_AGENT', 'END_USER')
  */
 export function requireRole(...allowedRoles) {
-  return (req, res, next) => {
+  return asyncHandler(async (req, res, next) => {
     if (!req.session || !req.session.user) {
       return res.status(401).json({
         error: {
@@ -36,7 +36,10 @@ export function requireRole(...allowedRoles) {
       });
     }
 
-    const userRole = req.session.user.role;
+    const current = req.user || await findActiveUserById(req.session.user.id);
+    if (!current) fail(401, 'Account inactive');
+    const userRole = current.role;
+    req.user = current;
     if (!allowedRoles.includes(userRole)) {
       return res.status(403).json({
         error: {
@@ -49,7 +52,7 @@ export function requireRole(...allowedRoles) {
     }
 
     next();
-  };
+  });
 }
 
 /**

@@ -1,9 +1,11 @@
 import { allowedActions, isReporter, requiresOverride, visibleTicketQuery, workflowError } from '../policies/ticketWorkflowPolicy.js';
 
 const publicEvents = ['CREATED', 'ACKNOWLEDGED', 'ASSIGNED', 'STATUS_CHANGED', 'ATTACHMENT_ADDED',
+  'SERVICE_APPROVAL_DECIDED',
   'INFORMATION_REQUESTED', 'WORK_RESUMED', 'RESOLVED', 'REOPENED', 'CLOSED'];
 const publicHistoryColumns = ['event.id', 'event.event_type', 'event.old_value', 'event.new_value', 'event.created_at'];
 const publicTicketColumns = ['id', 'ticket_code', 'title', 'description', 'reporter_id', 'reporter_name',
+  'ticket_kind','catalog_service_id','service_snapshot','service_answers','approval_status','approval_note','approval_at',
   'assignee_id', 'assignee_name', 'category_id', 'impact', 'priority', 'status', 'version', 'created_at',
   'updated_at', 'acknowledged_at', 'first_response_at', 'resolved_at', 'closed_at',
   'response_deadline_at', 'resolution_deadline_at'];

@@ -1,5 +1,9 @@
 # SMART IT HELPDESK (Hệ thống Quản lý Ticket Phản hồi Sự cố Tự động)
 
+# Tiếp nhận dự án 2.0
+
+Ứng dụng hiện hữu; không scaffold lại. Đọc [AGENTS.md](AGENTS.md) → [Codex.md](Codex.md) → [trạng thái](docs/IMPLEMENTATION_STATUS.md) và [handoff](docs/HANDOFF.md). [Master Specification 2.0](docs/PROJECT_SPEC.md) điều hành nâng cấp; các phần MVP/phase report cũ bên dưới giữ làm lịch sử. Local First, production chỉ sau owner nghiệm thu và cho phép riêng.
+
 > **Academic Research Focus**: Reliability Engineering in Networked User Systems & Error Prevention Strategies.
 
 Smart IT Helpdesk là hệ thống quản lý yêu cầu hỗ trợ sự cố tập trung cho môi trường làm việc và học tập số, tích hợp động cơ phân loại mức độ ưu tiên tự động tiền định (**Auto-Triage v2**), phân tuyến chuyên môn đa nhóm kèm bóc tách nhiệm vụ phối hợp (**Specialty Routing & Subtasks**), trợ lý chẩn đoán bước 1 (**Smart IT Copilot**), phát hiện cụm sự cố diện rộng (**Outage Hotspot Detector**) và giám sát thời gian xử lý cam kết (**SLA Monitoring**).

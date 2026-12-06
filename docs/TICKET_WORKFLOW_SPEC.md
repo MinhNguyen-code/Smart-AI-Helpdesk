@@ -1,5 +1,7 @@
 # Ticket workflow integration proposal
 
+> HISTORICAL proposal (03/12/2026). Six-migration/open-PR/integration gates và no-SLA-pause là snapshot cũ. Source đã có migration 008, pause compensation và tích hợp router; applied migrations/flags ở IMPLEMENTATION_STATUS.md. Theo Codex.md, PROJECT_SPEC.md và conflict register trước khi dùng proposal; không tự áp lại patch hoặc kích hoạt flag.
+
 Review this with the [permission matrix](ROLE_PERMISSION_MATRIX.md) and [state machine amendment](TICKET_STATE_MACHINE.md). The currently mounted API is documented separately in `API_SPEC.md`.
 
 ## Proposed API

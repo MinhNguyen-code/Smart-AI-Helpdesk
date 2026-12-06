@@ -397,12 +397,12 @@ export default function DashboardOverview({
                       <stop offset="95%" stopColor="#2563EB" stopOpacity={0.01} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid vertical={false} stroke="#E2E8F0" strokeDasharray="3 3" />
-                  <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: '#64748B', fontSize: 12 }} />
-                  <YAxis axisLine={false} tickLine={false} tick={{ fill: '#64748B', fontSize: 12 }} />
+                  <CartesianGrid vertical={false} stroke="var(--border-hairline)" strokeDasharray="3 3" />
+                  <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: 'var(--ink-muted)', fontSize: 12 }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--ink-muted)', fontSize: 12 }} />
                   <Tooltip
                     formatter={value => [`${value} ${chartUnit}`, preview ? 'MTTR TB' : 'Số ticket']}
-                    contentStyle={{ borderRadius: 10, borderColor: '#DCE6F3', fontSize: 12.5 }}
+                    contentStyle={{ borderRadius: 10, borderColor: 'var(--border-hairline)', backgroundColor:'var(--bg-surface)', color:'var(--ink-primary)', fontSize: 12.5 }}
                   />
                   <Area
                     isAnimationActive={false}

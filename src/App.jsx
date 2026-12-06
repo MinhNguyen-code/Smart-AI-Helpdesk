@@ -1,14 +1,25 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3, Headphones, Shield, ShieldCheck, GraduationCap, Search, Plus, X,
   Clock3, ArrowRight, CheckCircle2, Layers, Workflow
 } from 'lucide-react';
 import { apiClient } from './api/client';
-import TicketDetail from './features/tickets/TicketDetail';
+const TicketDetail = lazy(() => import('./features/tickets/TicketDetail'));
 import CreateTicket from './features/tickets/CreateTicket';
 import SupportVisual from './components/SupportVisual';
 import AppShell from './components/AppShell';
+import {ThemeProvider,ThemeToggle} from './components/ThemeProvider';
+import {ToolboxSessionProvider} from './components/ToolboxSessionProvider';
+import AccessPendingPage from './features/auth/AccessPendingPage';
+import PublicInfoPage from './features/auth/PublicInfoPage';
+import ProfilePage from './features/users/ProfilePage';
+import SupportPortal from './features/portal/SupportPortal';
+import AgentWorkspace from './features/portal/AgentWorkspace';
+import TeamChannelAdmin from './features/chat/TeamChannelAdmin';
+import TicketManagementPage, { StaffTicketFilters } from './features/tickets/TicketManagementPage';
+import SmartCopilotWidget from './components/SmartCopilotWidget';
+import './features/chat/chat.css';
 import AgentAvailability from './features/routing/AgentAvailability';
 import TicketQueueNav from './features/tickets/TicketQueueNav';
 import TicketRoutingInfo from './features/routing/TicketRoutingInfo';
@@ -23,6 +34,15 @@ const RulesPage = lazy(() => import('./features/rules/RulesPage'));
 const UsersPage = lazy(() => import('./features/users/UsersPage'));
 const RoutingPage = lazy(() => import('./features/routing/RoutingPage'));
 const InternalChatPage = lazy(() => import('./features/chat/InternalChatPage'));
+const ToolboxPage = lazy(() => import('./features/toolbox/ToolboxPage'));
+const SupportGuides = lazy(() => import('./features/knowledge/KnowledgePage'));
+const DiagnosticPage = lazy(() => import('./features/diagnostics/DiagnosticPage'));
+const CatalogPage = lazy(() => import('./features/catalog/CatalogPage'));
+const AssetsPage = lazy(() => import('./features/assets/AssetsPage'));
+const AppointmentsPage = lazy(() => import('./features/appointments/AppointmentsPage'));
+const IncidentPage = lazy(() => import('./features/incidents/IncidentPage'));
+const ServiceStatusPage = lazy(() => import('./features/service-status/ServiceStatusPage'));
+const RunbooksPage = lazy(() => import('./features/runbooks/RunbooksPage'));
 
 const routeLabels = {
   '/': 'Tổng quan',
@@ -34,6 +54,18 @@ const routeLabels = {
   '/rules': 'Quy tắc & SLA',
   '/users': 'Quản trị người dùng',
   '/routing': 'Phân tuyến & đội hỗ trợ',
+  '/profile': 'Hồ sơ cá nhân',
+  '/assistant': 'Trợ lý hỗ trợ IT',
+  '/guides': 'Hướng dẫn hỗ trợ',
+  '/tools': 'Bộ công cụ IT',
+  '/diagnostics': 'Chẩn đoán sự cố',
+  '/catalog': 'Danh mục dịch vụ',
+  '/runbooks': 'Runbook kỹ thuật',
+  '/service-status': 'Trạng thái dịch vụ',
+  '/incidents': 'Sự cố diện rộng & Problem',
+  '/devices': 'Tài sản & thiết bị',
+  '/appointments': 'Lịch hỗ trợ',
+  '/technical-tools': 'Bộ công cụ kỹ thuật',
 };
 
 function Dialog({ title, children, onClose, wide = false }) {
@@ -75,6 +107,7 @@ function Sla({ ticket }) {
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
+  if (ticket.status === 'PENDING_USER') return <span className="sla">Tạm dừng khi chờ phản hồi</span>;
   if (kanbanColumn(ticket.status) === 'RESOLVED') return <span className="sla good"><CheckCircle2 size={13} />{workflowStatus[ticket.status] || 'Đã giải quyết'}</span>;
   if (ticket.resolved_at && Array.isArray(ticket.allowed_actions)) {
     const onTime = ticket.resolution_deadline_at && new Date(ticket.resolved_at) <= new Date(ticket.resolution_deadline_at);
@@ -87,10 +120,13 @@ function Sla({ ticket }) {
   return <span className={'sla ' + state}><Clock3 size={13} />{minutes < 0 ? 'Quá hạn ' + (-minutes) + ' phút' : 'Còn ' + minutes + ' phút'}</span>;
 }
 
-export default function App() {
+export default function App(){return <ThemeProvider><AppContent/></ThemeProvider>;}
+function AppContent() {
   const location = useLocation();
   const navigate = useNavigate();
   const preview = import.meta.env.MODE === 'development' && new URLSearchParams(location.search).get('preview') === '1';
+  const requestedPreviewRole = new URLSearchParams(location.search).get('role');
+  const previewRole = ['ADMIN','IT_AGENT','END_USER'].includes(requestedPreviewRole) ? requestedPreviewRole : 'ADMIN';
 
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
@@ -110,22 +146,35 @@ export default function App() {
   const [routingFilter, setRoutingFilter] = useState('all');
   const [scope, setScope] = useState('all');
   const [queueCounts, setQueueCounts] = useState({});
+  const [columnCounts, setColumnCounts] = useState({});
   const [selected, setSelected] = useState(null);
   const [search, setSearch] = useState('');
   const [querySearch, setQuerySearch] = useState('');
   const [sort, setSort] = useState('sla');
   const [priorityFilter, setPriorityFilter] = useState('all');
+  const [managementFilters, setManagementFilters] = useState({});
+  const [supportUnits, setSupportUnits] = useState([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
 
   const path = location.pathname;
+  useEffect(()=>{
+    if(location.state&&Object.hasOwn(location.state,'toolboxReport')){
+      const {toolboxReport,...safeState}=location.state;
+      navigate(path+location.search+location.hash,{replace:true,state:safeState});
+    }
+  },[location.key]);
   const listScreen = ['/kanban', '/tickets'].includes(path);
-  const url = value => value + (preview ? '?preview=1' : '');
-  const admin = preview || user?.role === 'ADMIN';
+  const needsTicketList=listScreen||(path==='/'&&user?.role==='ADMIN');
+  const needsReferences=needsTicketList||path==='/tickets/new'||Boolean(selected);
+  const toolboxScreen = ['/tools', '/technical-tools'].includes(path);
+  const url = value => value + (preview ? `?preview=1${previewRole==='ADMIN'?'':`&role=${previewRole}`}` : '');
+  const admin = user?.role === 'ADMIN' || (preview && previewRole === 'ADMIN');
 
   useEffect(() => {
+    if (preview) { setUser({ id: previewRole==='ADMIN'?1:previewRole==='IT_AGENT'?2:3, role:previewRole, full_name:previewRole==='END_USER'?'Minh An':previewRole==='IT_AGENT'?'Kỹ thuật viên mẫu':'Quản trị viên mẫu' }); setChecking(false); return; }
     let active = true;
     setChecking(true);
     setSessionError('');
@@ -140,13 +189,15 @@ export default function App() {
       })
       .finally(() => { if (active) setChecking(false); });
     return () => { active = false; };
-  }, [sessionAttempt]);
+  }, [sessionAttempt, preview, previewRole]);
 
   useEffect(() => {
     setPriorityFilter('all');
     setTicketPage(1);
     setError('');
     setMenu(false);
+    setScope('all');
+    setManagementFilters(location.state?.completed ? {completed:'true'} : location.state?.status ? {status:location.state.status} : {});
   }, [path]);
 
   useEffect(() => {
@@ -174,9 +225,9 @@ export default function App() {
     }
     setTickets([]);
     setTotalTickets(0);
-    setCategories([]);
     setTicketsLoadError('');
     if (!user) { setLoadingTickets(false); return; }
+    if (!needsTicketList) { setLoadingTickets(false); return; }
     let active = true;
     setLoadingTickets(true);
     const params = new URLSearchParams(listScreen ? {
@@ -185,22 +236,18 @@ export default function App() {
       ...(priorityFilter !== 'all' ? { priority: priorityFilter } : {}),
       ...(scope !== 'all' ? { scope } : {}),
       ...(routingFilter !== 'all' ? { routing_status: routingFilter } : {}),
+      ...Object.fromEntries(Object.entries(managementFilters).filter(([,value])=>value)),
     } : {});
-    Promise.all([
-      apiClient('/tickets' + (params.size ? '?' + params : '')),
-      apiClient('/categories'),
-      user.role === 'END_USER' ? Promise.resolve([]) : apiClient('/agents'),
-    ])
-      .then(([data, list, staff]) => {
+    apiClient('/tickets' + (params.size ? '?' + params : ''))
+      .then(data => {
         if (active) {
           setTickets(data.items);
           const total = Number.isFinite(data.total) ? data.total : data.items.length;
           const pageSize = Number.isSafeInteger(data.pageSize) && data.pageSize > 0 ? data.pageSize : 30;
           setTotalTickets(total);
+          setColumnCounts(data.statusCounts || {});
           setTicketPageSize(pageSize);
           if (listScreen && ticketPage > Math.max(1, Math.ceil(total / pageSize))) setTicketPage(Math.max(1, Math.ceil(total / pageSize)));
-          setCategories(list);
-          setAgents(staff);
           setWorkflowAvailable(data.workflow === true);
           setRoutingAvailable(data.routing === true);
           setQueueCounts(data.queueCounts || {});
@@ -210,12 +257,22 @@ export default function App() {
       .catch(failure => { if (active) setTicketsLoadError(failure.message); })
       .finally(() => { if (active) setLoadingTickets(false); });
     return () => { active = false; };
-  }, [preview, user, ticketReload, scope, routingFilter, listScreen, ticketPage, querySearch, priorityFilter, sort]);
+  }, [preview, user, ticketReload, scope, routingFilter, listScreen, toolboxScreen, path, needsTicketList, ticketPage, querySearch, priorityFilter, sort, managementFilters]);
 
-  async function mutate(endpoint, method, body) {
+  useEffect(()=>{
+    if(preview||!user||!needsReferences)return;let active=true;setCategories([]);setAgents([]);Promise.all([apiClient('/categories'),user.role==='END_USER'?Promise.resolve([]):apiClient('/agents')]).then(([categories,agents])=>{if(active){setCategories(categories);setAgents(agents);}}).catch(failure=>{if(active)setError(failure.message);});return()=>{active=false;};
+  },[preview,user?.id,user?.role,needsReferences]);
+
+  useEffect(()=>{
+    if(preview||!user||user.role==='END_USER'||!listScreen)return;
+    let active=true; apiClient('/tickets/filter-options').then(data=>{if(active)setSupportUnits(data.units);}).catch(()=>{});
+    return()=>{active=false;};
+  },[preview,user?.id,user?.role,listScreen]);
+
+  const mutate = useCallback(async (endpoint, method, body) => {
     const { csrfToken } = await apiClient('/auth/csrf');
     return apiClient(endpoint, { method, headers: { 'X-CSRF-Token': csrfToken }, body: JSON.stringify(body) });
-  }
+  }, []);
 
   async function mutateFile(endpoint, file, fields = {}) {
     const { csrfToken } = await apiClient('/auth/csrf');
@@ -266,6 +323,12 @@ export default function App() {
   }
 
   async function changeStatus(ticket, status) {
+    if (!preview && Array.isArray(ticket.allowed_actions)) {
+      const actionName = ticket.status==='OPEN' && status==='IN_PROGRESS' ? 'start' : ticket.status==='PENDING_USER' && status==='IN_PROGRESS' ? 'resume' : null;
+      if (actionName && ticket.allowed_actions?.includes(actionName)) return workflowMutation(ticket,()=>mutate(...workflowRequest(actionName,ticket)));
+      setNotice('Mở hồ sơ để nhập thông tin bắt buộc và thực hiện chuyển trạng thái được phép.');
+      await openTicket(ticket); return;
+    }
     if (!preview && ticket.routing_permissions && !ticket.routing_permissions.can_handle) return;
     const next = { OPEN: 'IN_PROGRESS', IN_PROGRESS: 'RESOLVED' };
     if (next[ticket.status] !== status) {
@@ -283,7 +346,10 @@ export default function App() {
     });
   }
 
+  if (path === '/access/pending') return <><ThemeToggle className="auth-theme-toggle"/><AccessPendingPage /></>;
+  if (['/privacy', '/terms'].includes(path)) return <><ThemeToggle className="auth-theme-toggle"/><PublicInfoPage kind={path.slice(1)} /></>;
   if (checking) return <div className="loading" role="status">Đang tải Smart IT Helpdesk…</div>;
+  if (user?.role==='END_USER' && ['/kanban','/dashboard','/rules','/routing','/users','/simulation','/technical-tools'].includes(path)) return <Navigate replace to={url('/')}/>;
 
   if (sessionError && !preview) return <main className="loading">
     <div><p role="alert">{sessionError}</p>
@@ -310,6 +376,7 @@ export default function App() {
             <span className="login-topbar-sub">Hệ thống hỗ trợ và quản lý dịch vụ CNTT</span>
           </div>
           <div className="login-topbar-right">
+            <ThemeToggle/>
             <Headphones size={15} aria-hidden="true" />
             <span>Cổng hỗ trợ sinh viên và cán bộ</span>
           </div>
@@ -362,7 +429,7 @@ export default function App() {
               </div>
               <h2 id="login-title">Đăng nhập hệ thống</h2>
               <p className="login-card-desc">
-                Sử dụng tài khoản Google đã được quản trị viên phê duyệt để truy cập không gian làm việc.
+                Đăng nhập bằng Google. Tài khoản mới cần quản trị viên phê duyệt trước khi truy cập không gian làm việc.
               </p>
               <a className="button google login-google-button" href="/api/v1/auth/google">
                 <span className="login-google-mark" aria-hidden="true">
@@ -397,6 +464,7 @@ export default function App() {
 
         <footer className="login-bottombar">
           <span>© 2026 Smart IT Helpdesk · Reliability Engineering MVP</span>
+          <span><Link to="/privacy">Quyền riêng tư</Link> · <Link to="/terms">Điều kiện sử dụng</Link></span>
           <span className="login-bottombar-right">
             <ShieldCheck size={14} aria-hidden="true" />
             <span>Đăng nhập an toàn qua Google OAuth 2.0 PKCE</span>
@@ -416,7 +484,7 @@ export default function App() {
   const ticketPages = Math.max(1, Math.ceil(totalTickets / ticketPageSize));
 
   return (
-    <AppShell
+    <ToolboxSessionProvider key={`${user?.id}:${user?.role}`}><AppShell
       user={user}
       preview={preview}
       admin={admin}
@@ -428,6 +496,7 @@ export default function App() {
       menu={menu}
       setMenu={setMenu}
       mutate={mutate}
+      copilotTicketId={selected?.id}
       onOpenTicketById={id => action(async () => setSelected(await apiClient('/tickets/' + id)))}
       onLogout={() => action(async () => {
         if (!preview) await mutate('/auth/logout', 'POST', {});
@@ -450,7 +519,9 @@ export default function App() {
         </div>
       )}
 
-      {path === '/' && (
+      {path === '/' && user?.role==='END_USER' && <SupportPortal {...{user,preview,url,mutate}} refreshKey={ticketReload} onOpenTicket={openTicket}/>}
+      {path === '/' && user?.role==='IT_AGENT' && <AgentWorkspace {...{user,preview,url}} refreshKey={ticketReload} onOpenTicket={openTicket}/>}
+      {path === '/' && user?.role==='ADMIN' && (
         <Suspense fallback={<div className="loading" role="status">Đang tải tổng quan…</div>}>
           <DashboardOverview
             tickets={visibleTickets}
@@ -469,7 +540,11 @@ export default function App() {
         </Suspense>
       )}
 
-      {['/kanban', '/tickets'].includes(path) && (
+      {path === '/tickets' && <TicketManagementPage {...{user,preview,categories,agents,url}} tickets={visibleTickets} total={totalTickets} loading={loadingTickets} error={ticketsLoadError}
+        retry={()=>setTicketReload(n=>n+1)} onOpen={openTicket} filters={managementFilters} onFilterChange={filters=>{setManagementFilters(filters);setTicketPage(1);}}
+        units={supportUnits} fiveStates={workflowAvailable} search={search} onSearch={changeSearch} priority={priorityFilter} onPriority={value=>{setPriorityFilter(value);setTicketPage(1);}}
+        sort={sort} onSort={value=>{setSort(value);setTicketPage(1);}} page={ticketPage} pages={ticketPages} onPage={setTicketPage}/>}
+      {path === '/kanban' && user?.role!=='END_USER' && (
         <>
           <header className="page-header">
             <div>
@@ -512,7 +587,8 @@ export default function App() {
             </span>
           </div>
 
-          <div className="kanban">
+          <StaffTicketFilters filters={managementFilters} onChange={filters=>{setManagementFilters(filters);setTicketPage(1);}} categories={categories} units={supportUnits} agents={agents} fiveStates={workflowAvailable}/>
+          <div className="kanban" style={{'--kanban-columns':workflowAvailable?5:3}}>
             {loadingTickets ? (
               <div className="board-state loading" role="status">Đang tải ticket…</div>
             ) : ticketsLoadError ? (
@@ -521,7 +597,7 @@ export default function App() {
                 <button className="button secondary" onClick={() => setTicketReload(v => v + 1)}>Thử lại</button>
               </div>
             ) : (
-              Object.entries(statuses).map(([status, label]) => (
+              Object.entries(workflowAvailable ? {OPEN:'Chờ tiếp nhận',IN_PROGRESS:'Đang xử lý',PENDING_USER:'Chờ người dùng',RESOLVED:'Đã giải quyết',CLOSED:'Đã đóng'} : statuses).map(([status, label]) => (
                 <section
                   key={status}
                   className="kanban-column"
@@ -529,7 +605,7 @@ export default function App() {
                   onDrop={event => {
                     event.preventDefault();
                     const ticket = tickets.find(item => item.id === Number(event.dataTransfer.getData('text/plain')));
-                    if (ticket && (preview || !workflowAvailable)) changeStatus(ticket, status);
+                    if (ticket) changeStatus(ticket, status);
                   }}
                 >
                   <header>
@@ -538,14 +614,14 @@ export default function App() {
                       {label}
                       <small>({status})</small>
                     </span>
-                    <span className="count">{visibleTickets.filter(t => kanbanColumn(t.status) === status).length}</span>
+                    <span className="count">{preview?visibleTickets.filter(t => (workflowAvailable?t.status:kanbanColumn(t.status)) === status).length:Number(columnCounts[status]||0)}</span>
                   </header>
 
-                  {visibleTickets.filter(t => kanbanColumn(t.status) === status).map(ticket => (
+                  {visibleTickets.filter(t => (workflowAvailable?t.status:kanbanColumn(t.status)) === status).map(ticket => (
                     <button
                       className={'ticket-card ' + (ticket.priority === 'P1' ? 'critical' : '')}
                       key={ticket.id}
-                      draggable={preview || (!workflowAvailable && user?.role !== 'END_USER' && (!ticket.routing_permissions || ticket.routing_permissions.can_handle))}
+                      draggable={preview || (!busy && user?.role !== 'END_USER' && ticket.allowed_actions?.some(name=>['start','resume','resolve','request_information'].includes(name)))}
                       onDragStart={event => event.dataTransfer.setData('text/plain', ticket.id)}
                       onClick={() => openTicket(ticket)}
                     >
@@ -568,7 +644,7 @@ export default function App() {
                       </footer>
                     </button>
                   ))}
-                  {!visibleTickets.some(t => kanbanColumn(t.status) === status) && <div className="empty">Chưa có ticket</div>}
+                  {!visibleTickets.some(t => (workflowAvailable?t.status:kanbanColumn(t.status)) === status) && <div className="empty">Chưa có ticket</div>}
                 </section>
               ))
             )}
@@ -596,7 +672,8 @@ export default function App() {
           idempotent={!preview && workflowAvailable}
           automaticCategory={!preview && routingAvailable}
           initialCopilotPrompt={location.state?.copilotPrompt}
-          onCancel={() => navigate(url('/kanban'))}
+          useToolboxDraft={location.state?.toolboxReportDraft===true}
+          onCancel={() => navigate(url('/tickets'))}
           onSubmit={(data, file) => action(async () => {
             const ticket = preview
               ? { ...data, id: Date.now(), ticket_code: 'DEMO-' + (tickets.length + 1), priority: data.impact === 'organization' ? 'P1' : 'P3', status: 'OPEN', reporter: 'Bạn', comments: [], version: 1 }
@@ -612,7 +689,7 @@ export default function App() {
               }
             }
             setNotice(message);
-            navigate(url('/kanban'));
+            navigate(url('/tickets'));
             setSelected(!preview
               ? await apiClient('/tickets/' + ticket.id).catch(() => ticket) : ticket);
           })}
@@ -621,20 +698,33 @@ export default function App() {
 
       {path === '/rules' && admin && <Suspense fallback={<div className="loading" role="status">Đang tải trang quy tắc…</div>}><RulesPage preview={preview} mutate={mutate} /></Suspense>}
       {path === '/users' && admin && <Suspense fallback={<div className="loading" role="status">Đang tải trang người dùng…</div>}><UsersPage preview={preview} mutate={mutate} selfId={user?.id} /></Suspense>}
-      {path === '/routing' && admin && <Suspense fallback={<div className="loading" role="status">Đang tải phân tuyến…</div>}><RoutingPage preview={preview} mutate={mutate} /></Suspense>}
+      {path === '/routing' && admin && <><Suspense fallback={<div className="loading" role="status">Đang tải phân tuyến…</div>}><RoutingPage preview={preview} mutate={mutate} /></Suspense><TeamChannelAdmin mutate={mutate} preview={preview}/></>}
       {path === '/dashboard' && admin && <Suspense fallback={<div className="loading">Đang tải báo cáo…</div>}>{preview ? <PreviewDashboard preview /> : <RealDashboard />}</Suspense>}
-      {path === '/chat' && <Suspense fallback={<div className="loading" role="status">Đang tải chat nội bộ…</div>}><InternalChatPage user={user} preview={preview} mutate={mutate} /></Suspense>}
+      {path === '/chat' && <Suspense fallback={<div className="loading" role="status">Đang tải hội thoại…</div>}><InternalChatPage key={user?.id || 'preview'} user={user} preview={preview} mutate={mutate} onOpenTicket={openTicket} /></Suspense>}
+      {path === '/profile' && <ProfilePage user={user || { full_name: 'Người dùng', role: 'ADMIN' }} />}
+      {path === '/assistant' && <div className="support-portal copilot-portal"><SmartCopilotWidget key={user?.id+':'+user?.role} embedded {...{user,preview,url}} onOpenTicketById={id=>action(async()=>setSelected(await apiClient('/tickets/'+id)))}/></div>}
+      {path === '/guides' && <Suspense fallback={<div role="status" className="loading">Đang tải kho tri thức…</div>}><SupportGuides {...{user,preview,mutate}}/></Suspense>}
+      {path === '/diagnostics' && <Suspense fallback={<div role="status" className="loading">Đang tải chẩn đoán…</div>}><DiagnosticPage {...{user,preview,mutate,url}}/></Suspense>}
+      {path === '/catalog' && <Suspense fallback={<div role="status" className="loading">Đang tải dịch vụ…</div>}><CatalogPage {...{user,preview,mutate,url}}/></Suspense>}
+      {path === '/devices' && <Suspense fallback={<div role="status" className="loading">Đang tải thiết bị…</div>}><AssetsPage {...{user,preview,mutate,url}} onOpenTicket={openTicket}/></Suspense>}
+      {path === '/appointments' && <Suspense fallback={<div role="status" className="loading">Đang tải lịch hỗ trợ…</div>}><AppointmentsPage key={user?.id+':'+user?.role} {...{user,preview,mutate,url}} onOpenTicket={ticket=>action(async()=>setSelected(await apiClient('/tickets/'+ticket.id)))}/></Suspense>}
+      {path === '/incidents' && <Suspense fallback={<div role="status" className="loading">Đang tải không gian điều tra…</div>}><IncidentPage {...{user,preview,mutate,url}} onOpenTicket={openTicket}/></Suspense>}
+      {path === '/service-status' && <Suspense fallback={<div role="status" className="loading">Đang tải trạng thái dịch vụ…</div>}><ServiceStatusPage {...{user,preview,mutate,url}}/></Suspense>}
+      {path === '/runbooks' && <Suspense fallback={<div role="status" className="loading">Đang tải runbook…</div>}><RunbooksPage {...{user,preview,mutate,url}}/></Suspense>}
+      {toolboxScreen && (path==='/tools'||['ADMIN','IT_AGENT'].includes(user?.role)) && <Suspense fallback={<div className="loading" role="status">Đang tải bộ công cụ…</div>}><ToolboxPage key={user?.id} technical={path==='/technical-tools'} {...{user,url,preview}}/></Suspense>}
       {['/rules', '/dashboard', '/users', '/routing'].includes(path) && !admin && <div className="empty" role="alert">Trang này dành cho quản trị viên.</div>}
       {path === '/simulation' && <Navigate replace to={url('/kanban')} />}
-      {!['/', '/kanban', '/tickets', '/tickets/new', '/chat', '/rules', '/dashboard', '/users', '/routing', '/simulation'].includes(path) && (
+      {!['/', '/kanban', '/tickets', '/tickets/new', '/chat', '/rules', '/dashboard', '/users', '/routing', '/profile', '/simulation','/assistant','/guides','/tools','/technical-tools','/diagnostics','/catalog','/runbooks','/service-status','/incidents','/devices','/appointments'].includes(path) && (
         <div className="empty"><h1>Không tìm thấy trang</h1><Link to={url('/kanban')}>Về bảng ticket</Link></div>
       )}
 
       {selected && (
-        <Dialog title={'#' + selected.ticket_code + ' — ' + selected.title} wide onClose={() => setSelected(null)}>
+        <Dialog title={<><span title={selected.ticket_code}>#{selected.ticket_code?.length>16?selected.ticket_code.slice(0,8)+'…':selected.ticket_code}</span> — {selected.title}</>} wide onClose={() => setSelected(null)}>
           {(Array.isArray(selected.allowed_actions) || selected.routing_status) && error && <p className="alert" role="alert">{error}</p>}
-          <TicketDetail
+          <Suspense fallback={<p role="status">Đang tải hồ sơ ticket…</p>}><TicketDetail
+            mutate={mutate}
             key={selected.id}
+            onNavigate={() => setSelected(null)}
             Sla={Sla}
             Badge={Badge}
             ticket={selected}
@@ -650,9 +740,11 @@ export default function App() {
               const updated = await apiClient('/tickets/' + id);
               setSelected(current => current?.id === id ? updated : current);
               setTickets(current => current.map(ticket => ticket.id === id ? { ...ticket, ...updated } : ticket));
+              setTicketReload(value=>value+1);
             }}
             action={action}
             onStatus={status => changeStatus(selected, status)}
+            onOpenSupport={() => { const id=selected.id; setSelected(null); navigate(url('/chat')+`${preview?'&':'?'}ticket=${id}`); }}
             onAcknowledge={() => selected.routing_status ? workflowMutation(selected, () => mutate('/tickets/' + selected.id + '/acknowledge', 'POST', { version: selected.version })) : action(async () => {
               const updated = await mutate('/tickets/' + selected.id + '/acknowledge', 'POST', { version: selected.version });
               setSelected(current => ({
@@ -684,9 +776,9 @@ export default function App() {
               setSelected(await apiClient('/tickets/' + selected.id));
               setNotice('Ảnh đã được lưu riêng tư.');
             })}
-          />
+          /></Suspense>
         </Dialog>
       )}
-    </AppShell>
+    </AppShell></ToolboxSessionProvider>
   );
 }

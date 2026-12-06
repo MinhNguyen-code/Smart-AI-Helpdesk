@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Smart AI Helpdesk local backup
+
+[Timer]
+OnCalendar=*-*-* 19:30:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

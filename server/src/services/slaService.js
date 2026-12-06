@@ -9,7 +9,7 @@ import {
   listSlaPolicies,
   updateSlaPolicyById,
 } from '../repositories/slaRepository.js';
-import { findTicketByIdForUpdate, listTicketIdsPage } from '../repositories/ticketRepository.js';
+import { findTicketByIdForUpdate, listSlaCandidateIdsPage } from '../repositories/ticketRepository.js';
 import { listActiveStaffUsers } from '../repositories/userRepository.js';
 import { createNotifications } from './notificationService.js';
 import { routingRecipients } from './routingService.js';
@@ -56,15 +56,21 @@ export async function updateSlaPolicy(
 }
 
 export async function runSlaCheck(database = db, afterId = 0, now = new Date()) {
-  const tickets = await listTicketIdsPage(afterId, 100, database);
+  const tickets = await listSlaCandidateIdsPage(afterId, 100, database);
   let notified = 0;
   for (const candidate of tickets) {
     notified += await database.transaction(async trx => {
       const ticket = await findTicketByIdForUpdate(candidate.id, trx);
-      if (!ticket) return 0;
-      const staff = hasRouting(ticket)
-        ? (await routingRecipients(trx, ticket)).map(id => ({ id }))
-        : await listActiveStaffUsers(trx).select('id');
+      // Historical breaches remain in analytics. Alerts concern current work;
+      // recheck under the lock in case resolution raced the candidate scan.
+      if (!ticket || !['OPEN','IN_PROGRESS','PENDING_USER'].includes(ticket.status)) return 0;
+      let staff;
+      if(hasRouting(ticket))staff=(await routingRecipients(trx,ticket)).map(id=>({id}));
+      else{
+        const recipients=listActiveStaffUsers(trx).select('id');
+        if(ticket.owner_unit_id||ticket.assignee_id)recipients.where(scope=>scope.where('role','ADMIN').orWhere('id',ticket.reporter_id).orWhere('id',ticket.assignee_id||0).orWhereIn('id',trx('support_unit_memberships').where('unit_id',ticket.owner_unit_id||0).select('user_id')));
+        staff=await recipients;
+      }
       let count = 0;
       for (const [kind, deadlineField, completedField] of [
         ['response', 'response_deadline_at', 'first_response_at'],

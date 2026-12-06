@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { priorities } from '../features/previewData';
+import './copilot-context.css';
 
 export const COPILOT_PRESETS = [
   'Phòng lab mất Wi-Fi và máy in không nhận lệnh',
@@ -74,28 +75,6 @@ const SLA_BY_PRIORITY = {
   P3: { response_minutes: 60, resolution_minutes: 480 },
   P4: { response_minutes: 120, resolution_minutes: 1440 },
 };
-
-async function simulateViaApi(payload) {
-  const body = JSON.stringify({ prompt: payload.description || payload.title || '' });
-  try {
-    return await apiClient('/copilot/ask', {
-      method: 'POST',
-      body,
-    });
-  } catch (error) {
-    if (error?.status === 403 || error?.code === 'CSRF_REJECTED') {
-      const csrf = await apiClient('/auth/csrf');
-      if (csrf?.csrfToken) {
-        return await apiClient('/copilot/ask', {
-          method: 'POST',
-          headers: { 'X-CSRF-Token': csrf.csrfToken },
-          body,
-        });
-      }
-    }
-    throw error;
-  }
-}
 
 export function buildDeterministicSimulation(text = '') {
   const lower = String(text || '').toLowerCase();
@@ -209,302 +188,87 @@ export function buildDeterministicSimulation(text = '') {
   };
 }
 
-function mergeSimulationResult(inputText, apiData) {
-  const fallback = buildDeterministicSimulation(inputText);
-  if (!apiData || typeof apiData !== 'object') return fallback;
-
-  const priority = apiData.priority || fallback.priority;
-  const slaPreview =
-    apiData.sla_preview && apiData.sla_preview.response_minutes
-      ? apiData.sla_preview
-      : SLA_BY_PRIORITY[priority] || fallback.sla_preview;
-
-  const routingPreview =
-    apiData.routing_preview && apiData.routing_preview.owner_unit_name
-      ? apiData.routing_preview
-      : fallback.routing_preview;
-
-  const proposedSubtasks =
-    Array.isArray(apiData.proposed_subtasks) && apiData.proposed_subtasks.length > 0
-      ? apiData.proposed_subtasks
-      : fallback.proposed_subtasks;
-
-  const firstAidSteps =
-    Array.isArray(apiData.copilot_advice?.first_aid_steps) &&
-    apiData.copilot_advice.first_aid_steps.length > 0
-      ? apiData.copilot_advice.first_aid_steps
-      : fallback.copilot_advice.first_aid_steps;
-
-  const rawEvidenceKeywords = apiData.priority_evidence?.matched_keywords
-    ? apiData.priority_evidence.matched_keywords
-    : apiData.priority_evidence?.matched_rule_keyword
-      ? [apiData.priority_evidence.matched_rule_keyword]
-      : fallback.priority_evidence.matched_keywords;
-
-  return {
-    ...fallback,
-    ...apiData,
-    priority,
-    priority_evidence: {
-      ...fallback.priority_evidence,
-      ...(apiData.priority_evidence || {}),
-      matched_keywords: rawEvidenceKeywords,
-    },
-    sla_preview: slaPreview,
-    routing_preview: routingPreview,
-    proposed_subtasks: proposedSubtasks,
-    copilot_advice: {
-      ...fallback.copilot_advice,
-      ...(apiData.copilot_advice || {}),
-      first_aid_steps: firstAidSteps,
-      can_auto_decompose:
-        apiData.copilot_advice?.can_auto_decompose ?? proposedSubtasks.length >= 2,
-    },
-  };
-}
-
-export default function SmartCopilotWidget({ preview = false, url }) {
+export default function SmartCopilotWidget({ preview = false, url, user, ticketId, embedded = false, onOpenTicketById }) {
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(embedded);
   const [prompt, setPrompt] = useState('');
   const [simulating, setSimulating] = useState(false);
   const [result, setResult] = useState(null);
-
-  const resolveUrl = targetPath => {
-    if (typeof url === 'function') return url(targetPath);
-    return targetPath + (preview ? '?preview=1' : '');
-  };
-
-  async function runDiagnosis(inputText) {
-    const text = String(inputText ?? prompt).trim();
-    if (!text) return;
-
-    setSimulating(true);
-    const impact =
-      text.toLowerCase().includes('toàn trường') || text.toLowerCase().includes('server')
-        ? 'organization'
-        : text.toLowerCase().includes('phòng')
-          ? 'department'
-          : 'individual';
-
+  const [error, setError] = useState('');
+  const [contextId, setContextId] = useState(ticketId || '');
+  const [ticketOptions, setTicketOptions] = useState([]);
+  const [diagnostics,setDiagnostics]=useState([]);
+  const [diagnosticId,setDiagnosticId]=useState('');
+  const [selectedSources,setSelectedSources]=useState({assets:false,work:false,investigations:false});
+  const [useAI,setUseAI]=useState(false);
+  const generation=useRef(0);
+  const role = user?.role || 'END_USER';
+  useEffect(()=>{setContextId(ticketId||'');},[ticketId]);
+  useEffect(()=>{generation.current++;setResult(null);setError('');setSimulating(false);setDiagnosticId('');setSelectedSources({assets:false,work:false,investigations:false});},[contextId,user?.id,role]);
+  useEffect(()=>{setUseAI(false);setDiagnosticId('');setDiagnostics([]);setContextId(ticketId||'');setPrompt('');},[user?.id,role]);
+  useEffect(()=>()=>{generation.current++;},[]);
+  useEffect(()=>{setDiagnostics([]);if(!open||preview||!user)return;let active=true;apiClient('/copilot/context-options'+(contextId?'?ticket_id='+contextId:'')).then(data=>{if(active)setDiagnostics(data.items||[]);}).catch(()=>{});return()=>{active=false;};},[open,preview,user?.id,role,contextId]);
+  useEffect(()=>{setTicketOptions([]);if(!open||preview||ticketId||!user)return;let active=true;apiClient('/tickets?sort=updated').then(data=>{if(active)setTicketOptions(data.items||[]);}).catch(()=>{});return()=>{active=false;};},[open,preview,ticketId,user?.id,role]);
+  const roleNames = { END_USER: 'Hỗ trợ người dùng', IT_AGENT: 'Trợ lý kỹ thuật viên', ADMIN: 'Trợ lý quản trị' };
+  const presets = role === 'ADMIN' ? ['Phân tích KPI và SLA Helpdesk hiện tại', 'Gợi ý cải thiện routing và tồn đọng ticket']
+    : role === 'IT_AGENT' ? ['Tóm tắt ticket và gợi ý phản hồi', 'Đánh giá SLA và ticket có thể trùng lặp'] : ['Máy tính của tôi không kết nối được Wi-Fi','Tôi không đăng nhập được tài khoản','Máy tính chạy chậm','Tôi cần hỗ trợ cài đặt phần mềm','Máy in không hoạt động','Yêu cầu hỗ trợ của tôi đang ở trạng thái nào?'];
+  async function ask(text = prompt) {
+    text = text.trim(); if (!text || simulating) return;
+    const attempt=++generation.current;
+    setPrompt(text); setSimulating(true); setError(''); setResult(null);
     try {
       if (preview) {
-        setResult(buildDeterministicSimulation(text));
-        return;
+        const sample = buildDeterministicSimulation(text);
+        setResult({ ...sample, ai_answer: 'Bản xem trước giao diện. Hãy mô tả mã lỗi, thời điểm và phạm vi ảnh hưởng; không gửi mật khẩu hoặc OTP.', ai_source: 'preview', role });
+      } else {
+        const csrf = await apiClient('/auth/csrf');
+        const response=await apiClient('/copilot/ask', { method: 'POST', headers: { 'X-CSRF-Token': csrf.csrfToken },
+          body: JSON.stringify({ prompt: text,use_ai:useAI,...(diagnosticId?{diagnostic_session_id:diagnosticId}:{}), ...(contextId ? { ticket_id:Number(contextId),include_assets:selectedSources.assets,...(role!=='END_USER'?{include_work:selectedSources.work,include_investigations:selectedSources.investigations}:{}) } : {}) }) });
+        if(attempt===generation.current)setResult(response);
       }
-
-      const apiResponse = await simulateViaApi({
-        title: text.slice(0, 120),
-        description: text,
-        impact,
-      });
-      setResult(mergeSimulationResult(text, apiResponse));
-    } catch {
-      setResult(buildDeterministicSimulation(text));
-    } finally {
-      setSimulating(false);
-    }
+    } catch (failure) { if(attempt===generation.current)setError(failure.message || 'Chưa thể nhận hướng dẫn. Nội dung câu hỏi vẫn được giữ.'); }
+    finally { if(attempt===generation.current)setSimulating(false); }
   }
-
-  function handlePresetClick(presetText) {
-    setPrompt(presetText);
-    runDiagnosis(presetText);
-  }
-
-  function handleFormSubmit(event) {
-    event.preventDefault();
-    runDiagnosis(prompt);
-  }
-
-  function handleNavigateCreateTicket() {
-    setOpen(false);
-    navigate(resolveUrl('/tickets/new'), { state: { copilotPrompt: prompt } });
-  }
-
-  const matchedKeywords = result?.priority_evidence?.matched_keywords || [];
-  const proposedSubtasks = result?.proposed_subtasks || [];
-  const hasMultipleUnits =
-    proposedSubtasks.length >= 2 || Boolean(result?.copilot_advice?.can_auto_decompose);
-
-  return (
-    <div className={`copilot-widget ${open ? 'is-open' : ''}`}>
-      {open && (
-        <section
-          className="copilot-drawer panel"
-          aria-label="Trợ lý AI Chẩn đoán & Phân loại (Smart IT Copilot)"
-        >
-          <header className="copilot-header">
-            <div className="copilot-header-brand">
-              <span className="copilot-brand-icon" aria-hidden="true">
-                <Bot size={18} />
-              </span>
-              <div>
-                <strong>Trợ lý AI Chẩn đoán &amp; Phân loại (Smart IT Copilot)</strong>
-                <small>Tự xử lý nhanh · Dự báo SLA &amp; Phân rã đa đơn vị</small>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Đóng Smart IT Copilot"
-              onClick={() => setOpen(false)}
-            >
-              <X size={17} />
-            </button>
-          </header>
-
-          <div className="copilot-body">
-            <div className="copilot-presets" aria-label="Tình huống mẫu">
-              <span className="copilot-section-caption">Thử nhanh tình huống sự cố:</span>
-              <div className="copilot-preset-chips">
-                {COPILOT_PRESETS.map(preset => (
-                  <button
-                    key={preset}
-                    type="button"
-                    className="copilot-chip"
-                    onClick={() => handlePresetClick(preset)}
-                  >
-                    <Sparkles size={13} aria-hidden="true" />
-                    <span>{preset}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <form className="copilot-form" onSubmit={handleFormSubmit}>
-              <label className="copilot-input-label">
-                <span>Mô tả triệu chứng sự cố CNTT ({prompt.length}/500)</span>
-                <textarea
-                  rows={2}
-                  aria-label="Mô tả triệu chứng sự cố CNTT"
-                  placeholder="Nhập mô tả sự cố (VD: Phòng lab mất Wi-Fi và máy in không nhận lệnh)…"
-                  value={prompt}
-                  maxLength={500}
-                  onChange={event => setPrompt(event.target.value)}
-                />
-              </label>
-              <button
-                type="submit"
-                className="button primary copilot-submit-btn"
-                disabled={simulating || !prompt.trim()}
-              >
-                <Send size={15} aria-hidden="true" />
-                <span>{simulating ? 'Đang chẩn đoán…' : 'Chẩn đoán & Phân loại'}</span>
-              </button>
-            </form>
-
-            {result && (
-              <div className="copilot-results" role="region" aria-label="Kết quả chẩn đoán Copilot">
-                {result.ai_answer && (
-                  <div className="copilot-card copilot-ai-card">
-                    <div className="copilot-card-head">
-                      <Sparkles size={15} aria-hidden="true" />
-                      <strong>Tư vấn AI theo ngữ cảnh dự án</strong>
-                      <span className="badge">{result.ai_source?.startsWith('gemini') ? 'Gemini AI' : 'Rule-based'}</span>
-                    </div>
-                    <p className="copilot-ai-text">{result.ai_answer}</p>
-                  </div>
-                )}
-                <div className="copilot-card copilot-triage-card">
-                  <div className="copilot-card-head">
-                    <ShieldAlert size={15} aria-hidden="true" />
-                    <strong>Kết quả Triage &amp; SLA dự kiến</strong>
-                  </div>
-                  <div className="copilot-triage-grid">
-                    <div className="copilot-triage-item">
-                      <small>Mức độ ưu tiên</small>
-                      <span className={`badge ${result.priority}`}>
-                        {result.priority} · {priorities[result.priority] || result.priority}
-                      </span>
-                    </div>
-                    <div className="copilot-triage-item">
-                      <small>Đơn vị phụ trách chính</small>
-                      <strong className="copilot-unit-pill">
-                        {result.routing_preview?.owner_unit_name || 'IT Mạng'}
-                      </strong>
-                    </div>
-                    <div className="copilot-triage-item">
-                      <small>Cam kết SLA</small>
-                      <span className="copilot-sla-text">
-                        <Clock3 size={13} aria-hidden="true" />
-                        Phản hồi {result.sla_preview?.response_minutes ?? 30} phút · Xử lý{' '}
-                        {result.sla_preview?.resolution_minutes ?? 240} phút
-                      </span>
-                    </div>
-                    <div className="copilot-triage-item">
-                      <small>Từ khóa nhận diện</small>
-                      <div className="copilot-keyword-tags">
-                        {matchedKeywords.map(kw => (
-                          <span key={kw} className="copilot-kw-tag">
-                            {kw}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="copilot-card copilot-runbook-card">
-                  <div className="copilot-card-head">
-                    <Wrench size={15} aria-hidden="true" />
-                    <strong>Checklist tự xử lý nhanh (First-Aid Runbook)</strong>
-                  </div>
-                  <ol className="copilot-runbook-list">
-                    {(result.copilot_advice?.first_aid_steps || []).map((step, index) => (
-                      <li key={index}>
-                        <CheckCircle2 size={14} aria-hidden="true" />
-                        <span>{step}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-
-                {hasMultipleUnits && (
-                  <div className="copilot-card copilot-subtasks-card">
-                    <div className="copilot-card-head">
-                      <GitBranch size={15} aria-hidden="true" />
-                      <strong>Đề xuất phân rã Subtasks đa đơn vị</strong>
-                    </div>
-                    <p className="copilot-subtasks-desc">
-                      Phát hiện nhiều chuyên môn trong cùng yêu cầu. Hệ thống đề xuất tách{' '}
-                      {proposedSubtasks.length} nhiệm vụ phối hợp song song:
-                    </p>
-                    <ul className="copilot-proposed-list">
-                      {proposedSubtasks.map((task, idx) => (
-                        <li key={`${task.unit_code}-${idx}`}>
-                          <span className="subtask-unit-badge">
-                            {task.unit_name} ({task.unit_code})
-                          </span>
-                          <span>{task.title}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="button dark copilot-create-cta"
-                  onClick={handleNavigateCreateTicket}
-                >
-                  <span>Chuyển sang Tạo Ticket với nội dung này</span>
-                  <ArrowRight size={15} aria-hidden="true" />
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      <button
-        type="button"
-        className="copilot-fab"
-        aria-expanded={open}
-        onClick={() => setOpen(current => !current)}
-      >
-        <Bot size={18} aria-hidden="true" />
-        <span>Trợ lý AI Chẩn đoán &amp; Phân loại (Smart IT Copilot)</span>
-      </button>
-    </div>
-  );
+  const source = result?.ai_source || '';
+  const label = source.startsWith('gemini-grounded') ? 'Gemini · dữ liệu được phép xem'
+    : source === 'preview' ? 'Bản xem trước · dữ liệu minh họa'
+    : source === 'policy-refusal' ? 'Giới hạn an toàn Helpdesk' : 'Hướng dẫn từ cơ sở tri thức · Gemini chưa khả dụng';
+  const sourceLabel=source.startsWith('context-rules')?'Dữ liệu thực và hướng dẫn từ quy tắc · chưa dùng AI':label;
+  const widgetTitle = role==='END_USER' ? 'Trợ lý hỗ trợ IT' : 'Smart IT Copilot';
+  return <div className={`copilot-widget ${embedded?'copilot-embedded':''} ${open ? 'is-open' : ''}`}>
+    {open && <section className="copilot-drawer panel" aria-label="Smart IT Copilot">
+      <header className="copilot-header"><div className="copilot-header-brand"><span className="copilot-brand-icon"><Bot size={19}/></span><div><strong>{widgetTitle}</strong><small>{roleNames[role]} · Chỉ đọc dữ liệu được cấp quyền</small></div></div>{!embedded&&<button className="icon-button" aria-label="Đóng Smart IT Copilot" onClick={() => setOpen(false)}><X size={18}/></button>}</header>
+      <div className="copilot-body">
+        <p className="copilot-safety">Mô tả sự cố IT hoặc hỏi về Helpdesk. Không gửi mật khẩu, OTP hay khóa API. Đề xuất cần bạn kiểm tra trước khi thực hiện.</p>
+        {ticketId && <p className="copilot-context">Ngữ cảnh: ticket #{ticketId} · quyền xem được kiểm tra tại máy chủ</p>}
+        {!ticketId&&ticketOptions.length>0&&<label className="copilot-context">{role==='END_USER'?'Yêu cầu của bạn liên quan tới câu hỏi':'Ticket được phép xem'}<select disabled={simulating} value={contextId} onChange={event=>setContextId(event.target.value)}><option value="">Chưa chọn ticket</option>{ticketOptions.map(ticket=><option key={ticket.id} value={ticket.id}>#{ticket.ticket_code} · {ticket.title}</option>)}</select></label>}
+        <details className="copilot-context-sources"><summary>Chọn dữ liệu hỗ trợ thêm</summary><p>Chỉ đọc nguồn bạn được phép xem. Cấu hình lấy từ bản đã chia sẻ trong ticket, không đọc kho thiết bị cá nhân.</p>
+          {diagnostics.length>0?<label>Báo cáo của bạn hoặc đã chia sẻ trong ticket<select disabled={simulating} value={diagnosticId} onChange={e=>{setDiagnosticId(e.target.value);setResult(null);}}><option value="">Không dùng báo cáo</option>{diagnostics.map(r=><option key={r.id} value={r.id}>{r.category} · {r.outcome} · {new Date(r.created_at).toLocaleDateString('vi-VN')}</option>)}</select></label>:<p>Chưa có báo cáo chẩn đoán đã lưu để chọn.</p>}
+          {contextId&&<fieldset disabled={simulating}><legend>Nguồn trong ticket đã chọn</legend>{[['assets','Cấu hình thiết bị đã chia sẻ'],...(role==='END_USER'?[]:[['work','Hồ sơ xử lý nội bộ'],['investigations','Điều tra Incident / Problem liên quan']])].map(([key,title])=><label key={key}><input type="checkbox" checked={selectedSources[key]} onChange={e=>{setSelectedSources(v=>({...v,[key]:e.target.checked}));setResult(null);}}/>{title}</label>)}</fieldset>}
+        </details>
+        <label className="copilot-ai-consent"><input disabled={simulating} type="checkbox" checked={useAI} onChange={e=>{setUseAI(e.target.checked);setResult(null);}}/>Dùng Gemini để diễn giải thêm nếu khả dụng</label>
+        {useAI&&<p className="copilot-safety">Câu hỏi, nội dung ticket đã chọn, bài hướng dẫn phù hợp và các nguồn bạn bật sẽ được gửi cho Gemini sau khi lọc. Không gửi serial, vị trí hay danh tính từ thiết bị. Bỏ chọn để nhận hướng dẫn ngay trong hệ thống.</p>}
+        {role === 'IT_AGENT' && !ticketId && <p>Mở một ticket để tóm tắt trao đổi, xem SLA hoặc tìm sự cố tương tự.</p>}
+        <div className="copilot-preset-chips">{presets.map(text => <button className="copilot-chip" disabled={simulating} key={text} onClick={() => ask(text)}>{text}</button>)}</div>
+        <form className="copilot-form" onSubmit={event => { event.preventDefault(); ask(); }}>
+          <label htmlFor="copilot-question">Bạn cần hỗ trợ gì?</label><textarea disabled={simulating} id="copilot-question" value={prompt} maxLength={500} rows={3} onChange={event => {setPrompt(event.target.value);setResult(null);}} placeholder="Mô tả lỗi, thời điểm và phạm vi ảnh hưởng…"/>
+          <button className="button dark" disabled={simulating || !prompt.trim()}><Send size={15}/>{simulating ? 'Đang kiểm tra…' : 'Nhận hướng dẫn'}</button>
+        </form>
+        {error && <p role="alert" className="form-error">{error} Bạn có thể thử lại.</p>}
+        {simulating && <p role="status">Đang đọc ngữ cảnh được phép xem…</p>}
+        {result && <div className="copilot-results" aria-live="polite"><span className="copilot-source">{sourceLabel}{source.endsWith('-cached') ? ' · bộ nhớ đệm riêng' : ''}</span>
+          {!source.startsWith('gemini-grounded')&&result.guidance?<><div className="copilot-facts"><strong>Điều hệ thống đang ghi nhận</strong>{result.facts?.length>0?<ul>{result.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>:<p>Chưa đủ dữ kiện riêng để kết luận nguyên nhân.</p>}</div><div className="copilot-guidance"><strong>Bạn có thể làm tiếp</strong><ul>{result.guidance.map((step,i)=><li key={i}>{step}</li>)}</ul></div></>:<p className="copilot-answer">{result.ai_answer}</p>}
+          {source.startsWith('gemini-grounded')&&result.facts?.length>0&&<details><summary>Dữ kiện gốc để đối chiếu lời giải thích</summary><ul>{result.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul></details>}
+          {result.sources?.length>0&&<div className="copilot-source-links"><strong>Nguồn đã đối chiếu</strong>{result.sources.map((item,i)=>['TICKET','ASSET_SNAPSHOT','WORK'].includes(item.kind)?<button key={i} className="button secondary" disabled={!onOpenTicketById} onClick={()=>onOpenTicketById?.(Number(item.id))}>{item.label}{item.version!=null?' · v'+item.version:''}</button>:['/guides','/service-status','/catalog','/runbooks','/incidents','/diagnostics','/dashboard'].includes(String(item.href||'').split('?')[0])?<button key={i} className="button secondary" onClick={()=>{setOpen(embedded);navigate(typeof url==='function'?url(item.href):item.href);}}>{item.label}{item.version!=null?' · v'+item.version:''}</button>:null)}</div>}
+          {source!=='policy-refusal'&&result.mode!=='ANALYTICS'&&<div className="copilot-source-links"><button className="button secondary" onClick={()=>navigate('/diagnostics')}>Chẩn đoán có hướng dẫn</button><button className="button secondary" onClick={()=>navigate(role==='END_USER'?'/tools':'/technical-tools')}>Mở công cụ kiểm tra</button></div>}
+          {result.priority && role!=='END_USER' && result.mode!=='ANALYTICS' && <div className="copilot-card"><strong>Phân loại dự kiến: {result.priority}</strong><p>Gợi ý từ quy tắc hiện hành; chưa tạo hoặc thay đổi ticket.</p>
+            {result.sla_preview?.policy_active && <p>SLA cấu hình: phản hồi {result.sla_preview.response_minutes} phút · xử lý {result.sla_preview.resolution_minutes} phút</p>}
+          </div>}
+          {result.knowledge_ids?.length > 0 && <small>Nguồn: {result.knowledge_ids.join(', ')} · {result.knowledge_version}</small>}
+          {source!=='policy-refusal'&&result.mode!=='ANALYTICS'&&(contextId?<button className="button secondary" disabled={!onOpenTicketById} onClick={()=>onOpenTicketById?.(Number(contextId))}>Mở ticket để bổ sung thông tin<ArrowRight size={15}/></button>:<button className="button secondary" onClick={() => { setOpen(false); navigate(typeof url === 'function' ? url('/tickets/new') : `/tickets/new${preview ? '?preview=1' : ''}`, { state: { copilotPrompt: prompt } }); }}>Chuyển sang Tạo Ticket với nội dung này<ArrowRight size={15}/></button>)}
+        </div>}
+      </div>
+    </section>}
+    {!embedded&&<button className="copilot-fab" aria-label={widgetTitle} aria-expanded={open} onClick={() => setOpen(value => !value)}><Bot size={18}/><span>{widgetTitle}</span></button>}
+  </div>;
 }

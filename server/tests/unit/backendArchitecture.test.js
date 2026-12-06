@@ -216,7 +216,7 @@ test('Auth middleware, error handler, and auth controller preserve HTTP contract
   assert.equal(unauthRes.body.error.code, 'UNAUTHENTICATED');
 
   const forbiddenRes = createMockRes();
-  requireRole('ADMIN')({ session: { user: { id: 2, role: 'END_USER' } } }, forbiddenRes, () => {
+  await requireRole('ADMIN')({ session: { user: { id: 2, role: 'ADMIN' } }, user: { id: 2, role: 'END_USER' } }, forbiddenRes, () => {
     nextCalled = true;
   });
   assert.equal(forbiddenRes.statusCode, 403);

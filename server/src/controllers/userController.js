@@ -7,6 +7,13 @@ import {
   validateCreateUser,
   validateUpdateUser,
 } from '../validators/userValidator.js';
+import { validateAccessDecision } from '../validators/userValidator.js';
+import { getAccessRequests, reviewAccessRequest } from '../services/accessRequestService.js';
+
+export async function handleAccessRequests(req, res) { res.json(await getAccessRequests(req.user)); }
+export async function handleAccessDecision(req, res) {
+  res.json(await reviewAccessRequest(req.user, validateAccessDecision(req.params.id, req.body)));
+}
 
 export async function handleListUsers(req, res) {
   res.json(await listUsers());

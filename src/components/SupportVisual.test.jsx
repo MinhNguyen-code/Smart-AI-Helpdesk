@@ -1,0 +1,3 @@
+import {fireEvent,render,screen,waitFor} from '@testing-library/react';import {expect,it,vi} from 'vitest';import SupportVisual from './SupportVisual';
+const counters=vi.hoisted(()=>({imports:0}));vi.mock('three',()=>{counters.imports++;throw new Error('No real GPU in test');});
+it('renders SVG without importing Three until explicit user opt-in',async()=>{vi.stubGlobal('WebGLRenderingContext',function(){});render(<SupportVisual/>);expect(counters.imports).toBe(0);fireEvent.click(screen.getByRole('button',{name:'Bật hiệu ứng 3D (tùy chọn)'}));await waitFor(()=>expect(counters.imports).toBe(1));fireEvent.click(screen.getByRole('button',{name:'Tắt hiệu ứng 3D'}));expect(screen.getByRole('button',{name:'Bật hiệu ứng 3D (tùy chọn)'})).toBeTruthy();vi.unstubAllGlobals();});

@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Paperclip, X } from 'lucide-react';
 import { apiClient } from '../../api/client';
+import {useToolboxSession} from '../../components/ToolboxSessionProvider';
 
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
 const maxImageBytes = 10 * 1024 * 1024;
 
-export default function CreateTicket({ categories, onSubmit, onCancel, busy, preview, idempotent, automaticCategory = false, initialCopilotPrompt = '' }) {
+export default function CreateTicket({ categories, onSubmit, onCancel, busy, preview, idempotent, automaticCategory = false, initialCopilotPrompt = '', useToolboxDraft = false }) {
   const copilotPrompt = typeof initialCopilotPrompt === 'string' ? initialCopilotPrompt.trim() : '';
-  const initialTitle = copilotPrompt ? copilotPrompt.slice(0, 120) : '';
-  const initialDescription = copilotPrompt || '';
+  const {draftReport,draftDiagnosticId}=useToolboxSession();
+  const report = useToolboxDraft ? draftReport.slice(0, draftDiagnosticId?19000:9500) : '';
+  const initialTitle = report ? (draftDiagnosticId?'Yêu cầu hỗ trợ sau chẩn đoán':'Yêu cầu hỗ trợ sau tự kiểm tra') : copilotPrompt ? copilotPrompt.slice(0, 120) : '';
+  const initialDescription = report || copilotPrompt || '';
 
   const [file, setFile] = useState(null);
+  const [attachDiagnostic,setAttachDiagnostic]=useState(false);
   const [fileError, setFileError] = useState('');
   const [formError, setFormError] = useState('');
   const [image, setImage] = useState('');
@@ -80,7 +84,8 @@ export default function CreateTicket({ categories, onSubmit, onCancel, busy, pre
     if (!(automaticCategory && categoryId === null) && (!Number.isSafeInteger(categoryId) || categoryId < 1)) { setFormError('Chọn danh mục sự cố.'); return; }
     setFormError('');
     const fields = { title, description, impact: data.get('impact'), category_id: categoryId };
-    if (idempotent && globalThis.crypto?.randomUUID) {
+    if(useToolboxDraft&&draftDiagnosticId&&attachDiagnostic)fields.diagnostic_session_id=draftDiagnosticId;
+    if ((idempotent||(useToolboxDraft&&draftDiagnosticId)) && globalThis.crypto?.randomUUID) {
       const key = JSON.stringify(fields);
       if (attempt.current?.key !== key) attempt.current = { key, id: globalThis.crypto.randomUUID() };
       fields.request_id = attempt.current.id;
@@ -92,6 +97,7 @@ export default function CreateTicket({ categories, onSubmit, onCancel, busy, pre
     <header><h1>Tạo Yêu Cầu Hỗ Trợ Mới</h1><p>Mô tả sự cố và đính kèm ảnh để đội IT hỗ trợ bạn nhanh hơn.</p></header>
     <form className="ticket-form" onSubmit={submit}>
       {formError && <p className="field-error" role="alert">{formError}</p>}
+      {useToolboxDraft&&draftDiagnosticId&&<section className="panel" style={{padding:16,marginBottom:20}}><h2 style={{fontSize:16}}>Chẩn đoán gốc đang ở hồ sơ riêng</h2><p style={{fontSize:13}}>Mô tả bên dưới có thể chỉnh sửa. Đính kèm bản gốc sẽ chia sẻ toàn bộ báo cáo đã lưu, kể cả phần bạn xóa khỏi mô tả.</p><details><summary>Xem bản chẩn đoán gốc trước khi chia sẻ</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:260,overflow:'auto',fontSize:12}}>{draftReport}</pre></details><label style={{display:'flex',flexDirection:'row',alignItems:'flex-start',gap:9,marginTop:12}}><input type="checkbox" checked={attachDiagnostic} onChange={e=>setAttachDiagnostic(e.target.checked)} style={{width:18,height:18,minHeight:18,flexShrink:0}}/>Đính kèm bản chẩn đoán gốc đầy đủ cho người được phép xem ticket</label><small>Bỏ chọn để chỉ gửi nội dung mô tả bạn đã kiểm tra/chỉnh sửa.</small></section>}
       <label>Tiêu đề sự cố *
         <input ref={titleRef} name="title" autoComplete="off" defaultValue={initialTitle} placeholder="Ví dụ: Không vào được hệ thống LMS…" required maxLength={255} onInput={event => { setFormError(''); setTitleValue(event.currentTarget.value); }} />
       </label>

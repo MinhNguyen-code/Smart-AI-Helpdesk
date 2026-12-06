@@ -1,5 +1,7 @@
 # Ticket state machine — proposed amendment
 
+> HISTORICAL proposal (03/12/2026). Source hiện có three-state compatibility và five-state feature flag, migration 008 và SLA pause compensation PENDING_USER→IN_PROGRESS trong ticketPolicy/ticketService. Câu SLA tiếp tục chạy và mọi deadline không đổi dưới đây là đề xuất cũ, không phải runtime hiện tại. Không bật flag/xóa compensation chỉ theo proposal. Applied schema/flags: IMPLEMENTATION_STATUS.md; authority: Codex.md và PROJECT_INTELLIGENCE_RECONCILIATION.md. Giữ nguyên bản đề xuất dưới đây để truy vết.
+
 The approved MVP is still `OPEN → IN_PROGRESS → RESOLVED`. This document requests approval to add a waiting state and reporter closure. It does not amend `PROJECT_SPEC.md` by itself.
 
 | From | Operation | To | Required input |

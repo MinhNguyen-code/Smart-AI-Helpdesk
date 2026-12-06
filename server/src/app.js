@@ -16,8 +16,19 @@ import ruleRoutes from './routes/ruleRoutes.js';
 import systemRoutes from './routes/systemRoutes.js';
 import ticketRoutes from './routes/ticketRoutes.js';
 import userRoutes from './routes/userRoutes.js';
+import knowledgeRoutes from './routes/knowledgeRoutes.js';
+import diagnosticRoutes from './routes/diagnosticRoutes.js';
+import catalogRoutes from './routes/catalogRoutes.js';
+import runbookRoutes from './routes/runbookRoutes.js';
+import serviceStatusRoutes from './routes/serviceStatusRoutes.js';
+import incidentRoutes from './routes/incidentRoutes.js';
+import assetRoutes from './routes/assetRoutes.js';
+import referenceRoutes from './routes/referenceRoutes.js';
+import appointmentRoutes from './routes/appointmentRoutes.js';
+import { privacyResponse } from './middleware/privacyResponse.js';
 
 const app = express();
+app.use(privacyResponse);
 
 if (config.isProduction || process.env.TRUST_PROXY === 'true') {
   app.set('trust proxy', 1);
@@ -50,8 +61,10 @@ app.use('/api/v1', systemRoutes);
 
 // Global rate limiting
 const apiLimiter = rateLimit({
+  skip: req => !['GET', 'HEAD'].includes(req.method),
+  keyGenerator: req => req.session?.user?.id ? `user:${req.session.user.id}` : req.ip,
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: config.isProduction ? 200 : 2000,
+  max: req => config.isProduction ? (req.session?.user?.id ? 2400 : 200) : 4000,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -61,6 +74,22 @@ const apiLimiter = rateLimit({
       statusCode: 429,
     },
   },
+});
+
+const writeLimiter = rateLimit({
+  skip: req => ['GET', 'HEAD', 'OPTIONS'].includes(req.method),
+  keyGenerator: req => req.session?.user?.id ? `user:${req.session.user.id}` : req.ip,
+  windowMs: 15 * 60 * 1000,
+  max: config.isProduction ? 180 : 1000,
+  standardHeaders: true, legacyHeaders: false,
+  message: { error: { message: 'Đã đạt hạn mức thao tác ghi. Vui lòng thử lại sau.', code: 'WRITE_RATE_LIMIT_EXCEEDED', statusCode: 429 } },
+});
+const uploadLimiter = rateLimit({
+  keyGenerator: req => req.session?.user?.id ? `user:${req.session.user.id}` : req.ip,
+  windowMs: 15 * 60 * 1000,
+  max: config.isProduction ? 20 : 100,
+  standardHeaders: true, legacyHeaders: false,
+  message: { error: { message: 'Đã đạt hạn mức tải tệp. Vui lòng thử lại sau.', code: 'UPLOAD_RATE_LIMIT_EXCEEDED', statusCode: 429 } },
 });
 
 const authLimiter = rateLimit({
@@ -77,8 +106,8 @@ const authLimiter = rateLimit({
   },
 });
 
-app.use('/api/v1/auth', authLimiter);
-app.use('/api/', apiLimiter);
+// Polling session/CSRF reads must not consume the OAuth login attempt budget.
+app.use(['/api/v1/auth/google', '/api/v1/auth/google/callback'], authLimiter);
 
 // Session configuration
 app.use(
@@ -98,9 +127,22 @@ app.use(
 );
 
 // Mount API routes
+app.use('/api/', apiLimiter);
+app.use('/api/', writeLimiter);
+app.use('/api/v1/tickets', (req, res, next) => req.method === 'POST' && /\/attachments\/?$/.test(req.path)
+  ? uploadLimiter(req, res, next) : next());
 app.get('/api/v1/auth/csrf', csrfToken);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1', verifyCsrf, ticketRoutes);
+app.use('/api/v1', verifyCsrf, knowledgeRoutes);
+app.use('/api/v1', verifyCsrf, diagnosticRoutes);
+app.use('/api/v1', verifyCsrf, catalogRoutes);
+app.use('/api/v1', verifyCsrf, runbookRoutes);
+app.use('/api/v1', verifyCsrf, serviceStatusRoutes);
+app.use('/api/v1', verifyCsrf, incidentRoutes);
+app.use('/api/v1', verifyCsrf, assetRoutes);
+app.use('/api/v1', referenceRoutes);
+app.use('/api/v1', verifyCsrf, appointmentRoutes);
 app.use('/api/v1', verifyCsrf, ruleRoutes);
 app.use('/api/v1', verifyCsrf, notificationRoutes);
 app.use('/api/v1', verifyCsrf, analyticsRoutes);

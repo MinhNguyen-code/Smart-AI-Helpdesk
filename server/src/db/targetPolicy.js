@@ -44,3 +44,12 @@ export function assertIdentity(environment, purpose, identity) {
     throw new Error('DATABASE_IDENTITY_REJECTED');
   }
 }
+
+// Resolve only a known schema, then verify its exact dedicated migration account.
+export function assertMigrationIdentity(identity) {
+  const environment = Object.keys(targets).find(
+    name => targets[name].schema === identity?.selected_database
+  );
+  assertIdentity(environment, 'migration', identity);
+  return environment;
+}

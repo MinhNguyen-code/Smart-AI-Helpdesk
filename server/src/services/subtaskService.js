@@ -1,4 +1,6 @@
 import { db } from '../db/index.js';
+import {findActiveUserForShare} from '../repositories/userRepository.js';
+import {assertServiceApproval} from '../policies/serviceApprovalPolicy.js';
 import { fail } from '../errors/AppError.js';
 import { routingError } from '../policies/routingPolicy.js';
 import {
@@ -57,6 +59,8 @@ export async function createTicketSubtaskForUser(
     const settings = await lockRouting(trx);
     const parent = await findTicketByIdForUpdate(ticketId, trx);
     if (!parent) fail(404, 'Ticket not found');
+    const currentActor=await findActiveUserForShare(user.id,{},trx);if(!currentActor)fail(401,'Account inactive');user=currentActor;
+    assertServiceApproval(parent,'handle');
     const ownerMember =
       user.role === 'IT_AGENT' && parent.owner_unit_id
         ? await findUnitMembership(parent.owner_unit_id, user.id, true, trx)
@@ -151,6 +155,8 @@ export async function updateTicketSubtaskForUser(
     const settings = assignee_id !== undefined ? await lockRouting(trx) : null;
     const parent = await findTicketByIdForUpdate(ticketId, trx);
     if (!parent) fail(404, 'Ticket not found');
+    const currentActor=await findActiveUserForShare(user.id,{},trx);if(!currentActor)fail(401,'Account inactive');user=currentActor;
+    assertServiceApproval(parent,'handle');
     const subtask = await findTicketSubtaskByIdForUpdate(taskId, parent.id, trx);
     if (!subtask) fail(404, 'Subtask not found');
     if (subtask.version !== version) {
@@ -245,6 +251,8 @@ export async function autoDecomposeTicketSubtasks(user, ticketId, database = db)
     const settings = await lockRouting(trx);
     const parent = await findTicketByIdForUpdate(ticketId, trx);
     if (!parent) fail(404, 'Ticket not found');
+    const currentActor=await findActiveUserForShare(user.id,{},trx);if(!currentActor)fail(401,'Account inactive');user=currentActor;
+    assertServiceApproval(parent,'handle');
     const ownerMember =
       user.role === 'IT_AGENT' && parent.owner_unit_id
         ? await findUnitMembership(parent.owner_unit_id, user.id, true, trx)

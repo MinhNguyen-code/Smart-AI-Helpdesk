@@ -56,7 +56,7 @@ export default function PreviewDashboard({ preview }) {
           <h3>Số lượng Ticket theo ngày</h3><p>Dữ liệu minh họa: {viDate(from)} – {viDate(to)}</p>
           <div className="chart">{days.length ? <ResponsiveContainer width="100%" height="100%">
             <BarChart data={days} margin={{ top: 20, right: 15, bottom: 10, left: -20 }}>
-              <CartesianGrid vertical={false} stroke="#eeeeef" /><XAxis dataKey="label" axisLine={false} tickLine={false} />
+              <CartesianGrid vertical={false} stroke="var(--border-hairline)" /><XAxis dataKey="label" axisLine={false} tickLine={false} />
               <YAxis axisLine={false} tickLine={false} /><Tooltip />
               <Bar isAnimationActive={false} dataKey="count" name="Ticket" fill="var(--color-chart-bar)" radius={[3, 3, 0, 0]} maxBarSize={42} />
             </BarChart>
@@ -66,7 +66,7 @@ export default function PreviewDashboard({ preview }) {
         <section className="panel">
           <h3>Phân bố Mức độ ưu tiên</h3><p>Tỷ trọng trên tổng số {total} ticket minh họa</p>
           <div className="pie-chart">{total ? <ResponsiveContainer width="100%" height="100%">
-            <PieChart><Pie isAnimationActive={false} data={distribution} dataKey="value" strokeWidth={3} stroke="#fff">
+            <PieChart><Pie isAnimationActive={false} data={distribution} dataKey="value" strokeWidth={3} stroke="var(--bg-surface)">
               {distribution.map((item, index) => <Cell key={item.name} fill={colors[index]} />)}
             </Pie><Tooltip /></PieChart>
           </ResponsiveContainer> : <div className="empty">Không có ticket trong khoảng ngày này.</div>}</div>

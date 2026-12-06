@@ -1,9 +1,8 @@
-import { assertIdentity } from '../src/db/targetPolicy.js';
+import { assertMigrationIdentity } from '../src/db/targetPolicy.js';
 
 export async function up(knex) {
   const [identity] = await knex.raw('SELECT DATABASE() AS selected_database, CURRENT_USER() AS matched_account');
-  const environment = identity[0]?.selected_database === 'smart_it_helpdesk_new_test' ? 'test' : 'development';
-  assertIdentity(environment, 'migration', identity[0]);
+  assertMigrationIdentity(identity[0]);
   if (!await knex.schema.hasTable('email_outbox')) await knex.schema.createTable('email_outbox', table => {
     table.increments('id').primary();
     table.integer('notification_id').unsigned().notNullable().unique()

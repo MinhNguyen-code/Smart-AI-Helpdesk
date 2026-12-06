@@ -1,47 +1,33 @@
-IMPORTANT — PROJECT WORKSPACE CONFIGURATION
+# Smart AI Helpdesk — Core Instructions
 
-The project workspace is:
+## Mục tiêu và tiếp nhận
 
-D:\Smart IT Helpdesk
+- Root duy nhất: `D:\Smart IT Helpdesk`. Đây là ứng dụng hiện hữu, nâng cấp thành Intelligent IT Service Management & Diagnostic Platform; không scaffold lại hoặc tạo thư mục dự án lồng.
+- Đọc `Codex.md` (Project Intelligence Core), `docs/IMPLEMENTATION_STATUS.md`, `docs/HANDOFF.md` trước làm việc. Từ đó chỉ đọc đặc tả/module cần thiết; không audit lại toàn repo mỗi batch.
+- `docs/PROJECT_SPEC.md` là Master Specification 2.0 hiện hành. Module có trong spec không có nghĩa đã triển khai. Tài liệu archive/phase report/proposal chỉ là lịch sử; xem authority và conflict register trong Codex.md.
 
-This is a completely new standalone project.
+## Quy tắc bắt buộc
 
-The workspace currently contains two existing directories:
+- Kế thừa mọi cải tiến hợp lệ và local diff. Kiểm `git status`; không reset/revert/stash/clean, không commit/push hoặc sửa repo/DB ngoài phạm vi.
+- `Diagrams/` và `Wireframe/` là read-only. Kiểm reference liên quan trước thay UI/architecture; giữ nguyên tên/vị trí/nội dung; bảy wireframe gốc là visual reference chính, không tạo placeholder thay ảnh thật. Mâu thuẫn được ghi nhận, không tự sửa bản gốc.
+- Giữ lightweight modular monolith React/Vite + Express + MySQL/Knex; tối ưu VM 2 vCPU/1 GB RAM, không dependency nặng/dịch vụ trả phí/microservices thiếu lý do thực tế.
+- Bảo toàn ba role, Google OAuth, account approval, email privacy, routing/SLA, Ticket và Kanban riêng, role workspaces, chat có scope, public/internal boundaries và theme chung. Backend phải kiểm RBAC/IDOR/current actor; UI guard không thay authorization.
+- CSRF/Origin cho write, validation, SQL parameters, size/time caps, private upload authorization. Không auth bypass runtime hoặc chạy code/command do người dùng/AI cung cấp.
+- Không in/lưu/commit secrets, .env, API keys, token, credentials hoặc dữ liệu riêng vào tài liệu/log/test artifact. Media/file/password mặc định ở browser; chia sẻ cần lựa chọn rõ và cleanup tài nguyên.
+- Useful First, User First, Quality First, Performance First, Privacy First, Real Functionality, AI Enhanced. Core phải hữu ích khi Gemini lỗi; không fake hardware, test, KPI hay hoàn thành công việc.
 
-- Diagrams/
-- Wireframe/
+## Local First / Production After Approval
 
-These directories contain the project owner's design materials.
+- Được chủ động code, chạy local, cài dependency cần thiết, test/demo và migrate **dev/test đã xác minh** theo yêu cầu chủ dự án hiện hành. Không hỏi lại các quyết định nhỏ đã được ủy quyền.
+- Trước DB write kiểm host, DATABASE(), CURRENT_USER(), đúng runtime/migration account theo `server/src/db/targetPolicy.js`; schema local là `smart_it_helpdesk_new_dev` và `smart_it_helpdesk_new_test`. Không drop/reset/truncate DB; bảo toàn dữ liệu và migration đã áp dụng.
+- Cấm deploy/SSH để sửa production, production DB/migration/restart, DNS/HTTPS/cloud config, push/release hoặc dịch vụ trả phí trong phạm vi hiện tại. Chỉ tiếp tục sau nghiệm thu localhost và cho phép cụ thể của chủ dự án; quyền cũ trong báo cáo không áp dụng tự động.
 
-MANDATORY RULES:
+## Kiểm thử và checkpoint
 
-1. Use `D:\Smart IT Helpdesk` as the project root.
-2. Do not create another nested `smart-it-helpdesk` directory.
-3. Preserve every existing file inside `Diagrams/` and `Wireframe/`.
-4. Inspect the contents of both directories before implementing the application.
-5. Use the original wireframe images as the primary frontend visual specifications.
-6. Use existing diagrams as the basis for the architecture and database design, but identify any contradictions with the approved MVP requirements before implementation.
-7. Create React, Express, MySQL migrations, tests and documentation directly under this project root.
-8. Do not modify unrelated repositories, directories or databases.
-9. Do not rename, move, overwrite or delete the existing reference files.
-10. Do not create placeholder wireframe images when the real originals are available.
+- Chính sách tự chủ 03/12/2026: tự triển khai → targeted/API/DB/browser tests → review nghiệp vụ/UI/security/performance → sửa và retest → đối chiếu acceptance → nghiệm thu kỹ thuật → checkpoint → batch kế tiếp khi đủ dependency/tài nguyên. Không chờ owner duyệt từng batch. Module phức tạp/rủi ro cao dùng reviewer độc lập nếu có, gộp phạm vi để tiết kiệm; nếu không có ghi self-review.
+- Chỉ đánh dấu TECHNICALLY_ACCEPTED khi đủ chức năng/critical flows/permissions/migration an toàn/UI states/theme/responsive/no regressions và evidence, không còn lỗi nghiêm trọng. Thiết bị thật, Google OAuth thật hoặc external integration chưa kiểm được ghi riêng PENDING_EXTERNAL_VERIFICATION; không chặn batch độc lập. Product Owner acceptance và production approval là hai gate riêng, không được suy từ technical acceptance.
 
-First, inspect the existing workspace and report the available diagrams and wireframes.
-
-Then proceed with the full Smart IT Helpdesk implementation according to the Master Prompt.
-## Project Instructions
-
-The primary project specification is `Codex.md`.
-
-Before implementation:
-- Read `Codex.md` in full.
-- Inspect `Diagrams/` and `Wireframe/`.
-- Treat the existing reference files as read-only.
-- Follow the project requirements and implementation stages.
-
-Use `D:\Smart IT Helpdesk` as the project root.
-
-Do not assume wireframes are stored in
-`docs/references/wireframes/`.
-
-The actual source directory is `Wireframe/`.
+- Targeted tests trong batch; regression tại tích hợp. Xem `docs/TEST_PLAN.md`, `docs/ACCEPTANCE_CRITERIA.md` và scripts trong package.json. Lệnh nền: `npm test`, `npm run test:frontend -- --maxWorkers=1`, `npm run build`; browser qua Playwright.
+- MySQL integration chỉ schema test đã xác minh, xem guard/fixture cleanup trước chạy. Không production accounts/load tests. Fixture/mock evidence khác Google E2E; báo cáo cũ khác fresh tests.
+- UI mới: navigation đúng role, responsive, Light/Dark, loading/empty/error, validation, privacy và actual screenshots. 429 không logout, không retry storm; lazy routes, bounded workers/inputs/cache.
+- Sau mỗi batch cập nhật duy nhất `docs/IMPLEMENTATION_STATUS.md` và `docs/HANDOFF.md`: file/module, migration, test mới, blocker, next step và cách mở localhost. Trạng thái NOT_STARTED/IN_PROGRESS/IMPLEMENTED/TESTED/TECHNICALLY_ACCEPTED/PENDING_EXTERNAL_VERIFICATION/BLOCKED/DEFERRED theo Definition of Done. Chỉ sửa Codex.md khi có kiến thức/kiến trúc ổn định mới.

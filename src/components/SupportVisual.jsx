@@ -5,10 +5,11 @@ export default function SupportVisual() {
   const canvasHostRef = useRef(null);
   const pointerRef = useRef({ x: 0, y: 0, targetX: 0, targetY: 0 });
   const [tiltStyle, setTiltStyle] = useState({});
+  const [enabled3d,setEnabled3d]=useState(false);
 
   useEffect(() => {
     const host = canvasHostRef.current;
-    if (!host || typeof window === 'undefined' || typeof window.WebGLRenderingContext === 'undefined') return;
+    if (!enabled3d || !host || typeof window === 'undefined' || typeof window.WebGLRenderingContext === 'undefined') return;
     const reducedMotion =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -17,6 +18,7 @@ export default function SupportVisual() {
     let renderer;
     let observer;
     let frameId;
+    let removeVisibility=()=>{};
     const geometries = [];
     const materials = [];
 
@@ -123,7 +125,7 @@ export default function SupportVisual() {
 
       const startTime = performance.now();
       const animate = now => {
-        if (disposed) return;
+        if (disposed || document.visibilityState==='hidden') {frameId=null;return;}
         const t = (now - startTime) * 0.001;
         const ptr = pointerRef.current;
         ptr.x += (ptr.targetX - ptr.x) * 0.08;
@@ -147,6 +149,8 @@ export default function SupportVisual() {
         }
       };
 
+      const visibility=()=>{if(document.visibilityState==='hidden'){if(frameId)window.cancelAnimationFrame(frameId);frameId=null;}else if(!frameId&&!reducedMotion)frameId=window.requestAnimationFrame(animate);};
+      document.addEventListener('visibilitychange',visibility);removeVisibility=()=>document.removeEventListener('visibilitychange',visibility);
       if (!reducedMotion) {
         frameId = window.requestAnimationFrame(animate);
       } else {
@@ -156,6 +160,7 @@ export default function SupportVisual() {
 
     return () => {
       disposed = true;
+      removeVisibility();
       if (frameId) window.cancelAnimationFrame(frameId);
       observer?.disconnect();
       geometries.forEach(g => g.dispose());
@@ -165,9 +170,10 @@ export default function SupportVisual() {
         renderer.domElement.remove();
       }
     };
-  }, []);
+  }, [enabled3d]);
 
   function handlePointerMove(event) {
+    if(!enabled3d)return;
     const el = containerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -193,11 +199,12 @@ export default function SupportVisual() {
     <div
       ref={containerRef}
       className="login-hero-illustration login-hero-3d-stage"
-      role="img"
-      aria-label="Minh họa 3D tương tác học đường BTEC FPT kết hợp công nghệ hỗ trợ CNTT với laptop, danh sách xử lý sự cố, sách, mũ tốt nghiệp và nút mạng 3D"
+      role="group"
+      aria-label="Minh họa hỗ trợ CNTT BTEC FPT"
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
     >
+      <button type="button" className="login-visual-toggle" aria-pressed={enabled3d} onClick={()=>{setEnabled3d(value=>!value);setTiltStyle({});}}>{enabled3d?'Tắt hiệu ứng 3D':'Bật hiệu ứng 3D (tùy chọn)'}</button>
       <div ref={canvasHostRef} className="login-hero-webgl-canvas" aria-hidden="true" />
       <div className="login-hero-tilt-card" style={tiltStyle}>
         <svg

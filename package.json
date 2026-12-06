@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
-    "dev:server": "node server/src/index.js",
+    "dev:server": "node server/src/index.js --with-sla-worker",
     "start:with-sla": "node server/src/index.js --with-sla-worker",
     "dev:client": "vite",
     "build": "vite build",

@@ -8,6 +8,7 @@ import { normalizePhrase } from './ticketPolicy.js';
 
 export function canCreateSubtask(user, parentTicket, isOwnerUnitMember = false) {
   if (!user || !parentTicket) return false;
+  if(['PENDING','REJECTED'].includes(parentTicket.approval_status))return false;
   if (parentTicket.status === 'RESOLVED' || parentTicket.status === 'CLOSED') return false;
   if (user.role === 'ADMIN') return true;
   if (user.role !== 'IT_AGENT' || user.id === parentTicket.reporter_id) return false;
@@ -16,6 +17,7 @@ export function canCreateSubtask(user, parentTicket, isOwnerUnitMember = false) 
 
 export function canUpdateSubtask(user, subtask, parentTicket, isSubtaskUnitMember = false) {
   if (!user || !subtask || !parentTicket) return false;
+  if(['PENDING','REJECTED'].includes(parentTicket.approval_status))return false;
   if (parentTicket.status === 'RESOLVED' || parentTicket.status === 'CLOSED') return false;
   if (user.role === 'ADMIN') return true;
   if (user.role !== 'IT_AGENT' || user.id === parentTicket.reporter_id) return false;

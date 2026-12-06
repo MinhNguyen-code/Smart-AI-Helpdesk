@@ -20,9 +20,11 @@ export async function createNotifications(trx, rows) {
 }
 
 export async function getUserNotificationInbox(userId, database = db) {
+  const user = await database('users').where({ id: userId, is_active: true }).select('id', 'role').first();
+  if (!user) fail(401, 'Account inactive');
   const [items, unreadCount] = await Promise.all([
-    listUserNotifications(userId, 50, database),
-    countUnreadUserNotifications(userId, database),
+    listUserNotifications(userId, 50, database, user),
+    countUnreadUserNotifications(userId, database, user),
   ]);
   return { items, unreadCount };
 }

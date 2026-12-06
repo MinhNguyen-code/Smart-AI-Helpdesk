@@ -34,6 +34,7 @@ export function requiresOverride(user, ticket, action) {
 
 export function allowedActions(user, ticket, { fiveStates = false } = {}) {
   if (!canViewTicket(user, ticket)) return [];
+  if(['PENDING','REJECTED'].includes(ticket.approval_status))return isReporter(user,ticket)||user.role==='ADMIN'||user.id===ticket.assignee_id?['reply_public','attach']:[];
   const { status, assignee_id: assigneeId } = ticket;
   const reporter = isReporter(user, ticket);
   if (status === 'RESOLVED') return fiveStates && reporter ? ['confirm', 'reopen'] : [];

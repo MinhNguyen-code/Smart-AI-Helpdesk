@@ -1,0 +1,11 @@
+import {Router} from 'express';
+import {requireAuth,requireActiveUser,requireRole} from '../middleware/authMiddleware.js';
+import {asyncHandler} from '../utils/asyncHandler.js';
+import {diagnosticId,diagnosticMetrics,diagnosticSuggestions,listDiagnostics,readDiagnostic,saveDiagnostic,validateDiagnostic} from '../services/diagnosticService.js';
+const router=Router();router.use('/diagnostics',requireAuth,requireActiveUser);
+router.get('/diagnostics/suggestions',asyncHandler(async(req,res)=>res.json(await diagnosticSuggestions(req.user,req.query))));
+router.get('/diagnostics/metrics',requireRole('ADMIN'),asyncHandler(async(req,res)=>res.json(await diagnosticMetrics(req.query))));
+router.get('/diagnostics/sessions',asyncHandler(async(req,res)=>res.json({items:await listDiagnostics(req.user)})));
+router.post('/diagnostics/sessions',asyncHandler(async(req,res)=>res.status(201).json(await saveDiagnostic(req.user,validateDiagnostic(req.body)))));
+router.get('/diagnostics/sessions/:id',asyncHandler(async(req,res)=>res.json(await readDiagnostic(req.user,diagnosticId(req.params.id)))));
+export default router;

@@ -1,5 +1,7 @@
 # SMART IT HELPDESK — KẾ HOẠCH TRIỂN KHAI THEO GIAI ĐOẠN (IMPLEMENTATION PLAN)
 
+> Kế hoạch MVP lịch sử, giữ để tra cứu. Roadmap hiện hành: PROJECT_SPEC.md §14 (B00–B14); active status/next chỉ ở IMPLEMENTATION_STATUS.md/HANDOFF.md. Không tạo lại dự án/Day 1. Báo cáo cũ không là fresh verification.
+
 Kế hoạch thực hiện dự án được chia thành 7 giai đoạn (Day 1 đến Day 7) theo đặc tả chuẩn của `Codex.md`.
 
 ---

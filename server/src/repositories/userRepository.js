@@ -15,6 +15,9 @@ export function findActiveUserForShare(id, extraWhere = {}, client = db) {
 export function findActiveUserByEmailForUpdate(email, client = db) {
   return client('users').where({ email, is_active: true }).forUpdate().first();
 }
+export function findUserByGoogleSubForUpdate(sub, client = db) {
+  return client('users').where({ google_sub: sub }).forUpdate().first();
+}
 
 export function findUserByEmail(email, client = db) {
   return client('users').where({ email }).first();

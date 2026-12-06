@@ -21,6 +21,12 @@ export function presentUser(row) {
   };
 }
 
+export async function assertAdminForWrite(actorId, trx) {
+  const admins = await trx('users').where({ role: 'ADMIN', is_active: true }).orderBy('id').forUpdate();
+  if (!admins.some(user => user.id === actorId)) fail(403, 'Admin role required');
+  return admins;
+}
+
 export async function listUsers(database = db) {
   const rows = await listPublicUsers(database);
   return rows.map(presentUser);
@@ -29,6 +35,7 @@ export async function listUsers(database = db) {
 export async function approveUser({ email, role }, adminUserId, database = db) {
   try {
     const row = await database.transaction(async trx => {
+      await assertAdminForWrite(adminUserId, trx);
       if (await findUserByEmail(email, trx)) fail(409, 'User already approved');
       const id = await insertUser(
         {
@@ -60,8 +67,12 @@ export async function approveUser({ email, role }, adminUserId, database = db) {
 
 export async function updateUserRoleAndStatus({ id, role, is_active }, adminUserId, database = db) {
   const row = await database.transaction(async trx => {
+    const admins = await assertAdminForWrite(adminUserId, trx);
     const before = await findUserByIdForUpdate(id, trx);
     if (!before) fail(404, 'User not found');
+    if (before.role === 'ADMIN' && before.is_active && (role !== 'ADMIN' || !is_active) && admins.length <= 1) {
+      fail(409, 'At least one active administrator is required', 'LAST_ADMIN_REQUIRED');
+    }
     await updateUserById(id, { role, is_active, updated_at: new Date() }, trx);
     await insertAuditLog(
       {

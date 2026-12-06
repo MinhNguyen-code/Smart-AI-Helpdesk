@@ -68,6 +68,9 @@ test('Notifications isolate recipients and analytics aggregate real SQL data', a
     assert.equal(summary.body.mttaSeconds, 300);
     assert.equal(summary.body.firstResponseSeconds, 600);
     assert.equal(summary.body.mttrSeconds, 7200);
+    const serviceReport=await request(app).get(`/api/v1/analytics/report${query}`).set('Cookie',admin.cookie);
+    assert.equal(serviceReport.status,200,JSON.stringify(serviceReport.body));assert.ok(serviceReport.body.serviceMetrics);assert.equal(serviceReport.body.serviceMetrics.range.start,today);
+    assert.equal((await request(app).get(`/api/v1/analytics/report${query}`).set('Cookie',other.cookie)).status,403);
     const daily = await request(app).get(`/api/v1/analytics/daily${query}`).set('Cookie', admin.cookie);
     assert.equal(daily.status, 200);
     assert.equal(daily.body[0].count, 2);

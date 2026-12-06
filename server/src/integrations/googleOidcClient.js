@@ -25,6 +25,7 @@ export async function createGoogleAuthorizationRedirect() {
   const url = oidc.buildAuthorizationUrl(client, {
     redirect_uri: config.google.callbackUrl,
     scope: 'openid email profile',
+    prompt: 'select_account',
     code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
     code_challenge_method: 'S256',
     state,

@@ -1,5 +1,7 @@
 # Hybrid AI fallback — thiết kế tùy chọn, không thuộc MVP
 
+> Historical job-queue proposal, scope 2.0 ngày 03/12/2026 đã thay giới hạn “không thuộc MVP”. Source hiện có role-scoped copilot/Gemini/static KB fallback. Không suy mọi job table/queue/gate bên dưới đã được triển khai hoặc cần tạo lại. B11 theo PROJECT_SPEC; current implementation/provider verification tại IMPLEMENTATION_STATUS; policy lâu dài tại Codex.md. Giữ nguyên thiết kế gốc bên dưới làm tham chiếu.
+
 Trạng thái: **DESIGN ONLY / DISABLED** (19/11/2026). Không có feature flag chạy thực tế, migration AI, provider call, worker AI hoặc chia sẻ ticket thật. Mọi bước triển khai và kết nối nhà cung cấp cần phê duyệt riêng.
 
 ## 1. Điều kiện và ranh giới

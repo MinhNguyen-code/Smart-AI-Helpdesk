@@ -1,5 +1,7 @@
 # SMART IT HELPDESK — THIẾT KẾ CƠ SỞ DỮ LIỆU (DATABASE DESIGN)
 
+> 2.0: nguồn applied migrations và flags hiện hành là IMPLEMENTATION_STATUS.md, không suy từ file migration hay báo cáo lịch sử. Source hiện có 008–015 cho workflow/pause, subtasks, indexes, chat, approval/read cursors/scoped conversations và ticket work. Trước chạy migration kiểm host/DATABASE()/CURRENT_USER() và account migration theo targetPolicy; dev/test owner đã ủy quyền, production bị cấm trong phiên này. Không sửa migration đã áp dụng; thêm forward migration cho thay đổi mới.
+
 > Bổ sung routing: migration `20261125000007_add_ticket_routing.js` thêm `routing_settings`, `support_units`, `support_unit_memberships`, `category_unit_routes` và nullable `tickets.owner_unit_id/routing_status/routing_evidence`, index unit/status. Không backfill/đổi status/priority/SLA. Ngày 25/11 chỉ kiểm chứng CI; ngày 26/11 đã áp dụng trên local dev sau backup và phê duyệt chủ dự án, tạo năm hồ sơ TEST/bốn nhóm. Đặc tả, FK, guard và forward recovery tại [TICKET_ROUTING_SPEC.md](TICKET_ROUTING_SPEC.md), evidence tại [báo cáo local](phase-reports/LOCAL-ROUTING-TEST-AGENTS-2026-11-26.md). Bản ghi cấu hình tuyến được thay toàn bộ trong transaction Admin có version/audit; đây là thao tác cấu hình có chủ đích, không xóa ticket/history.
 
 ## 1. Cơ Sở Dữ Liệu Mục Tiêu & Nguyên Tắc An Toàn
@@ -147,3 +149,12 @@ Lưu trữ danh sách người dùng được phê duyệt và thông tin địn
 - `status`: `pending`, `sending`, `sent`, `failed` hoặc `skipped`.
 - `attempts`, `next_attempt_at`, `locked_until`, `lease_token`, `sent_at`, `last_error_code` và timestamps để claim/retry.
 - Worker chỉ chạy khi có SMTP hợp lệ; `sent` thể hiện SMTP chấp nhận recipient, chưa chứng minh đã đến inbox. Nếu worker chết giữa SMTP accepted và ghi `sent`, retry có thể gửi lặp.
+
+## Schema mở rộng 2.0 (migrations016–019)
+
+- knowledge_categories/articles/revisions/feedback/events: immutable revision/public pointer, feedback unique theo user/revision.
+- diagnostic_sessions: owner, rule version, user/client provenance, immutable report và optional unique ticket link.
+- catalog_services: versioned definition/form/team/conditions; tickets có ticket_kind, service snapshot/answers/hash, approval metadata. INCIDENT là default cho dữ liệu cũ, không backfill workflow/assignment.
+- runbooks/runbook_revisions: versioned working definition và published composite FK; runbook_executions giữ applied revision/snapshot/progress/version/disposition, unique(ticket,runbook,revision); runbook_execution_events giữ private immutable states/audit.
+
+Không migration down phá dữ liệu. Local identity/backup/apply/evidence xem active checkpoint; schema production khác local cho tới release riêng được duyệt.

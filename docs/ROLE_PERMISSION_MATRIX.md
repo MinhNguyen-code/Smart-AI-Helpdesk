@@ -1,5 +1,7 @@
 # Proposed ticket permissions
 
+> Scope 2.0 (03/12/2026): bảng dưới là proposal non-routing gốc. Runtime kết hợp ticketWorkflowPolicy, routing repository/service và membership/actor hiện hành; xem TICKET_ROUTING_SPEC. Admin ticket oversight không cấp quyền đọc private DM. TEAM_CHANNEL/TICKET_SUPPORT kiểm current conversation/ticket scope; list/search/attachment/export/AI cùng projection. Flags/schema tại IMPLEMENTATION_STATUS. Không dùng proposal để mở rộng quyền.
+
 Every action uses a currently active MySQL user. A session supplies identity only. Read and list use the same visibility scope as detail, comment reads and attachment downloads. Agent ownership is limited to assigned tickets, the unassigned queue, and tickets they themselves reported. End-User is limited to their own reports. Admin can see all records.
 
 | Operation | Reporter | IT Agent handling someone else's ticket | Admin oversight |

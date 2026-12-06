@@ -15,12 +15,12 @@ test('Work scopes use only the current assignee or active memberships, exclude r
   const database = knex({ client: 'mysql2' });
   const user = { id: 42, role: 'IT_AGENT' };
   const mine = scopeTicketList(database, database('tickets'), user, 'mine', false).toSQL();
-  assert.deepEqual(mine.bindings, ['OPEN', 'IN_PROGRESS', 42]);
+  assert.deepEqual(mine.bindings, ['OPEN', 'IN_PROGRESS', 'PENDING_USER', 42]);
   const team = scopeTicketList(database, database('tickets'), user, 'team', true).toSQL();
   assert.match(team.sql, /`owner_unit_id` in \(select `unit`.`id`/);
-  assert.deepEqual(team.bindings, ['OPEN', 'IN_PROGRESS', 42, true]);
+  assert.deepEqual(team.bindings, ['OPEN', 'IN_PROGRESS', 'PENDING_USER', 42, true]);
   assert.deepEqual(scopeTicketList(database, database('tickets'), user, 'review', true).toSQL().bindings,
-    ['OPEN', 'IN_PROGRESS', 'REVIEW_REQUIRED']);
+    ['OPEN', 'IN_PROGRESS', 'PENDING_USER', 'REVIEW_REQUIRED']);
   assert.throws(() => scopeTicketList(database, database('tickets'), { id: 3, role: 'END_USER' }, 'team', true), e => e.statusCode === 403);
   assert.throws(() => scopeTicketList(database, database('tickets'), user, 'team', false), e => e.statusCode === 400);
 });

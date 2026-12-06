@@ -1,0 +1,15 @@
+import {useEffect,useRef,useState} from 'react';
+import {Activity,CheckCircle2,AlertCircle} from 'lucide-react';
+export default function QuickChecks({onRecord}){
+ const task=useRef(null),[busy,setBusy]=useState(false),[result,setResult]=useState(null),[added,setAdded]=useState(false);
+ useEffect(()=>()=>task.current?.abort(),[]);
+ async function run(){task.current?.abort();const controller=new AbortController();task.current=controller;setBusy(true);setResult(null);setAdded(false);const rows=[];
+  try{for(const[url,name]of[['/theme-init.js','Tải trang hỗ trợ'],['/api/v1/health','Phản hồi hệ thống hỗ trợ']]){if(controller.signal.aborted)break;const start=performance.now(),timer=setTimeout(()=>controller.abort(),5000);try{const response=await fetch(url,{cache:'no-store',credentials:'omit',signal:controller.signal});await response.arrayBuffer();rows.push({name,ok:response.ok,status:response.status,ms:Math.round(performance.now()-start)});}catch{rows.push({name,ok:false,error:controller.signal.aborted?'Đã dừng hoặc quá hạn 5 giây':'Chưa nhận được phản hồi'});}finally{clearTimeout(timer);}}
+   if(task.current===controller)setResult({at:new Date().toISOString(),online:navigator.onLine,rows});
+  }finally{if(task.current===controller)setBusy(false);}
+ }
+ function add(){onRecord({id:'diagnostic-web-check',title:'Kiểm tra trang hỗ trợ từ trình duyệt',at:result.at,source:'BROWSER_MEASURED',selected:true,detail:`Browser báo ${result.online?'có':'không có'} kết nối mạng.\n${result.rows.map(row=>`${row.name}: ${row.error||`HTTP ${row.status}, ${row.ms} ms`}`).join('\n')}\nChỉ kiểm tra trang hỗ trợ; không xác nhận Internet, Wi-Fi hay LMS đang bình thường.`});setAdded(true);}
+ return<section className="diagnostic-quick"><div><Activity size={19}/><h3>Kiểm tra nhanh ngay tại đây</h3></div><p>Đo phản hồi của trang hỗ trợ và kết nối mà trình duyệt báo. Kết quả giúp phân biệt điều đã quan sát với điều còn chưa rõ.</p><div className="diagnostic-actions"><button className="button secondary" disabled={busy} onClick={run}>{busy?'Đang kiểm tra…':'Kiểm tra kết nối trang hỗ trợ'}</button>{busy&&<button className="button secondary" onClick={()=>task.current?.abort()}>Dừng</button>}</div>
+ {result&&<><ul className="quick-results">{result.rows.map(row=><li key={row.name}>{row.ok?<CheckCircle2 size={17}/>:<AlertCircle size={17}/>}<span><strong>{row.name}</strong><small>{row.error||`${row.ok?'Có phản hồi':'Có phản hồi lỗi'} · ${row.ms} ms · HTTP ${row.status}`}</small></span></li>)}</ul><p>{result.rows.length===2&&result.rows.every(row=>row.ok)?'Trang hỗ trợ phản hồi được. Nếu chỉ ứng dụng khác lỗi, hãy ghi tên ứng dụng và mã lỗi để tiếp tục khoanh vùng.':'Chưa nhận đủ phản hồi tốt. Kiểm tra Wi-Fi/cáp trên thiết bị và thử lại khi kết nối ổn định.'}</p><p className="diagnostic-caption">Kết quả này không chứng minh Wi-Fi, Internet hoặc dịch vụ khác hoạt động tốt.</p><button className="button secondary" disabled={added} onClick={add}>{added?'Đã chọn vào bản nháp':'Chọn kết quả này cho báo cáo'}</button></>}
+ </section>;
+}

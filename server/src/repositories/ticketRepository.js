@@ -4,13 +4,17 @@ import { fail } from '../errors/AppError.js';
 
 export function buildAuthorizedTicketQuery(client, user) {
   const query = client('tickets');
-  return user.role === 'END_USER' ? query.where('reporter_id', user.id) : query;
+  if (user.role === 'END_USER') return query.where('reporter_id', user.id);
+  if (user.role === 'IT_AGENT') return query.where(scope => scope.where('reporter_id', user.id).orWhere('assignee_id', user.id)
+    .orWhereIn('owner_unit_id', client('support_unit_memberships').where('user_id', user.id).select('unit_id'))
+    .orWhere(shared => shared.whereNull('owner_unit_id').whereNull('assignee_id')));
+  return query;
 }
 
 export function scopeTicketList(database, query, user, scope, routingEnabled) {
   if (scope === 'all') return query;
   if (!STAFF_ROLES.includes(user.role)) fail(403, 'Staff queue required');
-  query.whereIn('status', ['OPEN', 'IN_PROGRESS']);
+  query.whereIn('status', ['OPEN', 'IN_PROGRESS', 'PENDING_USER']);
   if (scope === 'mine') return query.where('assignee_id', user.id);
   if (!routingEnabled) fail(400, 'Routing queue unavailable');
   if (scope === 'review') return query.where('routing_status', 'REVIEW_REQUIRED');
@@ -23,17 +27,33 @@ export function scopeTicketList(database, query, user, scope, routingEnabled) {
   );
 }
 
-export function filterTicketList(query, { search, priority }) {
+export function filterTicketList(query, { search, priority, category_id, unit_id, assignee_id, unassigned, completed, sla, start_date, end_date }) {
   if (search) {
     query.where(builder =>
       builder.where('title', 'like', `%${search}%`).orWhere('ticket_code', 'like', `%${search}%`)
     );
   }
   if (priority) query.where('priority', priority);
+  if (category_id) query.where('category_id', category_id);
+  if (unit_id) query.where('owner_unit_id', unit_id);
+  if (assignee_id) query.where('assignee_id', assignee_id);
+  if (unassigned) query.whereNull('assignee_id');
+  if (completed) query.whereIn('status',['RESOLVED','CLOSED']);
+  if (start_date) query.where('tickets.created_at', '>=', `${start_date} 00:00:00`);
+  if (end_date) query.where('tickets.created_at', '<', `${new Date(Date.parse(end_date) + 86400000).toISOString().slice(0,10)} 00:00:00`);
+  if (sla) {
+    query.whereIn('status', ['OPEN', 'IN_PROGRESS']);
+    if (sla === 'overdue') query.where(bound => bound.where('resolution_deadline_at', '<', query.client.raw('UTC_TIMESTAMP()'))
+      .orWhere(response => response.whereNull('first_response_at').where('response_deadline_at', '<', query.client.raw('UTC_TIMESTAMP()'))));
+    else query.where('resolution_deadline_at', '>=', query.client.raw('UTC_TIMESTAMP()'))
+      .where('resolution_deadline_at', '<=', query.client.raw('DATE_ADD(UTC_TIMESTAMP(), INTERVAL 60 MINUTE)'));
+  }
   return query;
 }
 
 export function sortTicketList(query, sort) {
+  if (sort === 'updated') return query.orderBy('updated_at', 'desc').orderBy('id', 'desc');
+  if (sort === 'oldest') return query.orderBy('created_at', 'asc').orderBy('id', 'asc');
   if (sort === 'sla') {
     query.orderByRaw('resolution_deadline_at IS NULL ASC').orderBy('resolution_deadline_at', 'asc');
   } else if (sort === 'priority') {
@@ -109,8 +129,8 @@ export function listActiveTicketsForUnit(unitId, client = db) {
     .select('assignee_id');
 }
 
-export function listTicketIdsPage(afterId = 0, limit = 100, client = db) {
-  return client('tickets').where('id', '>', afterId).orderBy('id').limit(limit).select('id');
+export function listSlaCandidateIdsPage(afterId = 0, limit = 100, client = db) {
+  return client('tickets').whereIn('status',ACTIVE_TICKET_STATUSES).where('id', '>', afterId).orderBy('id').limit(limit).select('id');
 }
 
 export function findSimilarAuthorizedTickets(user, keywords, limit = 3, client = db) {

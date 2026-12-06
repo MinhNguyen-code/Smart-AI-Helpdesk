@@ -49,6 +49,7 @@ import {
 } from '../repositories/ticketRepository.js';
 import {
   findActiveItAgentById,
+  findActiveUserForShare,
   findUserFullNameById,
   findUserNamesByIds,
   listActiveItAgents,
@@ -56,11 +57,24 @@ import {
 } from '../repositories/userRepository.js';
 import { deriveTicketCode } from '../validators/ticketValidator.js';
 import { createNotifications } from './notificationService.js';
+import { allowedActions } from '../policies/ticketWorkflowPolicy.js';
+import { publicTicketFields } from './ticketWorkflowRead.js';
+import {applyWorkLifecycle} from './ticketWorkService.js';
+
+function presentCurrentTicket(user, ticket) {
+  const actions = allowedActions({ ...user, is_active: true }, ticket, { fiveStates: fiveStateWorkflowEnabled() })
+    .filter(action => action !== 'unassign')
+    .filter(action => !ticket.routing_permissions || (['assign','claim'].includes(action) ? ticket.routing_permissions.can_assign
+      : ['start','resume','resolve','request_information','acknowledge','reply_internal'].includes(action) ? ticket.routing_permissions.can_handle : true));
+  return { ...(user.role === 'END_USER' ? publicTicketFields(ticket) : ticket), work_plan_required:Boolean(ticket.work_plan_required), workflow_five_states: fiveStateWorkflowEnabled(), allowed_actions: actions, oversight_actions: [] };
+}
 import {
   allocateAgent,
   initialRouting,
+  initialServiceRouting,
   lockRouting,
   presentRouting,
+  routingPresentationContext,
   requireTicketAction,
   routingRecipients,
   routingTransaction,
@@ -89,7 +103,8 @@ export async function findSimilarTicketsForUser(user, rawQuery, database = db) {
   }
   const [tickets, recentTickets] = await Promise.all([
     findSimilarAuthorizedTickets(user, keywords, 3, database),
-    getRecentTicketsForHotspotDetection(new Date(Date.now() - 60 * 60000), database),
+    user.role === 'END_USER' ? Promise.resolve([]) : getRecentTicketsForHotspotDetection(new Date(Date.now() - 60 * 60000), database)
+      .whereIn('tickets.id', buildAuthorizedTicketQuery(database, user).select('tickets.id')),
   ]);
   const hotspotReport = detectOutageHotspots(recentTickets, { windowMinutes: 60, minTicketCount: 3 });
   return {
@@ -111,6 +126,7 @@ export async function listTicketsForUser(user, options, filters = {}, database =
     query.where('routing_status', filters.routing_status);
   }
   const [{ count }] = await query.clone().count('* as count');
+  const statusRows = await query.clone().select('status').count('* as count').groupBy('status');
   const items = await sortTicketList(query, options.sort)
     .limit(TICKET_PAGE_SIZE)
     .offset((page - 1) * TICKET_PAGE_SIZE);
@@ -124,6 +140,7 @@ export async function listTicketsForUser(user, options, filters = {}, database =
   const workloads =
     staff && assigneeIds.length ? await countOpenTicketsByAssigneeIds(assigneeIds, null, database) : [];
   const loads = new Map(workloads.map(row => [row.assignee_id, Number(row.count)]));
+  const readContext=await routingPresentationContext(database,user,items);
   const queueCounts = {};
   if (staff) {
     for (const scope of ['all', 'mine', ...(isRoutingEnabled ? ['team', 'review'] : [])]) {
@@ -142,52 +159,75 @@ export async function listTicketsForUser(user, options, filters = {}, database =
             reporter_name: names.get(item.reporter_id),
             assignee_name: names.get(item.assignee_id) || null,
           },
-          loads
-        )
+          loads,
+          readContext
+        ).then(ticket => presentCurrentTicket(user, ticket))
       )
     ),
     total: Number(count),
+    statusCounts: Object.fromEntries(statusRows.map(row => [row.status, Number(row.count)])),
     page,
     pageSize: TICKET_PAGE_SIZE,
     routing: isRoutingEnabled,
+    workflow: fiveStateWorkflowEnabled(),
     ...(staff ? { queueCounts } : {}),
   };
 }
 
 export async function createTicketForUser(
   user,
-  { title, description, impact, category_id: categoryId, request_id: requestId },
-  database = db
+  { title, description, impact, category_id: categoryId, request_id: requestId, diagnostic_session_id:diagnosticSessionId },
+  database = db,
+  catalogRequest = null
 ) {
   const ticketCode = deriveTicketCode(user.id, requestId);
 
   async function executeCreate(replayOnly = false) {
     return routingTransaction(database, async trx => {
+      // Allocation locks candidate users. Serialize routing before taking any
+      // reporter user lock, including when two team agents submit at once.
+      const createRoutingSettings=routingEnabled()?await lockRouting(trx):null;
+      const currentActor=await findActiveUserForShare(user.id, {}, trx);
+      if (!currentActor) fail(401, 'Account inactive');
+      user=currentActor;
+      async function replay(previous) {
+        if(catalogRequest){if(previous.ticket_kind!=='SERVICE_REQUEST'||previous.catalog_service_id!==catalogRequest.id||previous.service_request_hash!==catalogRequest.hash)fail(409,'Mã gửi đã dùng cho yêu cầu khác.','REQUEST_ID_REUSED');return Object.defineProperty(await presentRouting(trx,user,previous),'_replayed',{value:true,enumerable:false});}
+        if(previous.ticket_kind==='SERVICE_REQUEST')fail(409,'Mã gửi đã dùng cho yêu cầu dịch vụ.','REQUEST_ID_REUSED');
+        if(diagnosticSessionId&&!await trx('diagnostic_sessions').where({id:diagnosticSessionId,user_id:user.id,ticket_id:previous.id}).first())fail(409,'Ticket request ID already linked to different diagnostic evidence','REQUEST_ID_REUSED');
+        const sameFields = previous.title === title && previous.description === description && previous.impact === impact && (categoryId === null || previous.category_id === categoryId);
+        if(!sameFields)fail(409,'Ticket request ID was already used for different fields','REQUEST_ID_REUSED');
+        return Object.defineProperty(await presentRouting(trx,user,previous),'_replayed',{value:true,enumerable:false});
+      }
       if (requestId) {
         const previous = await findTicketByCodeAndReporter(ticketCode, user.id, trx);
         if (previous) {
-          const sameFields =
-            previous.title === title &&
-            previous.description === description &&
-            previous.impact === impact &&
-            (categoryId === null || previous.category_id === categoryId);
-          if (!sameFields) {
-            fail(409, 'Ticket request ID was already used for different fields', 'REQUEST_ID_REUSED');
-          }
-          const presented = await presentRouting(trx, user, previous);
-          return Object.defineProperty(presented, '_replayed', { value: true, enumerable: false });
+          return replay(previous);
         }
       }
       if (replayOnly) return null;
+      const service=catalogRequest&&await catalogRequest.prepare(trx);
+      if(service){title=service.title;description=service.description;categoryId=service.category_id;}
+      let diagnostic;
+      if(diagnosticSessionId){
+        diagnostic=await trx('diagnostic_sessions').where({id:diagnosticSessionId,user_id:user.id}).forUpdate().first();
+        if(!diagnostic)fail(404,'Diagnostic session not found');
+        if(diagnostic.ticket_id){
+          // A concurrent identical request may have committed while this lock waited.
+          // A locking read sees that commit even under MySQL REPEATABLE READ.
+          const linked=requestId&&await trx('tickets').where({id:diagnostic.ticket_id,ticket_code:ticketCode,reporter_id:user.id}).forShare().first();
+          if(linked)return replay(linked);
+          fail(409,'Diagnostic session already linked to a ticket','DIAGNOSTIC_ALREADY_LINKED');
+        }
+      }
       if (categoryId !== null && !(await findActiveCategoryById(categoryId, trx))) {
         fail(400, 'Invalid category');
       }
       const rules = await listActivePriorityRules(trx);
-      const decision = classifyPriority({ title, description, impact }, rules);
+      const decision = service?.sla_priority?{priority:service.sla_priority,reason:'SLA được Admin cấu hình cho dịch vụ',evidence:{source:'catalog_service',service_id:service.id,version:service.version}}:classifyPriority({ title, description, impact }, rules);
       const policy = await findActiveSlaPolicyByPriority(decision.priority, trx);
       if (!policy) fail(503, 'SLA policy unavailable');
-      const deadlines = calculateDeadlines(new Date(), policy);
-      const routing = await initialRouting(trx, { title, description, impact, category_id: categoryId }, user.id);
+      const deadlines = service?.approval_required?{response_deadline_at:null,resolution_deadline_at:null}:calculateDeadlines(new Date(), policy);
+      const routing = service?await initialServiceRouting(trx,service,user.id,createRoutingSettings):await initialRouting(trx, { title, description, impact, category_id: categoryId }, user.id,createRoutingSettings);
       const id = await insertTicket(
         {
           title,
@@ -195,12 +235,14 @@ export async function createTicketForUser(
           impact,
           category_id: categoryId,
           reporter_id: user.id,
+          work_plan_required: true,
           ticket_code: ticketCode,
           priority: decision.priority,
           priority_reason: decision.reason,
           priority_evidence: JSON.stringify(decision.evidence),
           ...deadlines,
           ...routing,
+          ...(service?{ticket_kind:'SERVICE_REQUEST',catalog_service_id:service.id,service_request_hash:catalogRequest.hash,service_snapshot:JSON.stringify({...service.snapshot,sla:{priority:decision.priority,response_minutes:Number(policy.response_minutes),resolution_minutes:Number(policy.resolution_minutes)},sla_starts:service.approval_required?'APPROVAL':'CREATION'}),service_answers:JSON.stringify(service.answers),approval_status:service.approval_required?'PENDING':'NOT_REQUIRED'}:{}),
         },
         trx
       );
@@ -208,6 +250,7 @@ export async function createTicketForUser(
         { ticket_id: id, actor_id: user.id, event_type: 'CREATED', new_value: 'OPEN' },
         trx
       );
+      if(diagnostic)await trx('diagnostic_sessions').where({id:diagnostic.id}).update({ticket_id:id});
       const created = await findTicketById(id, trx);
       if (hasRouting(created)) {
         await insertTicketHistory(
@@ -272,11 +315,12 @@ export async function getTicketDetailForUser(user, ticketId, database = db) {
   const ticket = await findAuthorizedTicketById(ticketId, user, database);
   if (!ticket) fail(404, 'Ticket not found');
   const permissions = await ticketRoutingPermissions(database, user, ticket);
-  const publicOnly = user.role === 'END_USER' || (permissions && !permissions.can_read_internal);
+  const publicOnly = user.role === 'END_USER' || (permissions ? !permissions.can_read_internal : user.role !== 'ADMIN' && ticket.assignee_id !== user.id);
   const reporter = await findUserFullNameById(ticket.reporter_id, database);
   const assignee = ticket.assignee_id && (await findUserFullNameById(ticket.assignee_id, database));
   return {
-    ...(await presentRouting(database, user, ticket)),
+    diagnostic:await database('diagnostic_sessions').where({ticket_id:ticket.id}).select('id','category','outcome','report','created_at').first()||null,
+    ...presentCurrentTicket(user, await presentRouting(database, user, ticket)),
     reporter_name: reporter?.full_name,
     assignee_name: assignee?.full_name,
     comments: await listTicketComments(ticket.id, publicOnly, database),
@@ -289,7 +333,7 @@ export async function getTicketCommentsForUser(user, ticketId, database = db) {
   const ticket = await findAuthorizedTicketById(ticketId, user, database);
   if (!ticket) fail(404, 'Ticket not found');
   const permissions = await ticketRoutingPermissions(database, user, ticket);
-  const publicOnly = user.role === 'END_USER' || (permissions && !permissions.can_read_internal);
+  const publicOnly = user.role === 'END_USER' || (permissions ? !permissions.can_read_internal : user.role !== 'ADMIN' && ticket.assignee_id !== user.id);
   return listTicketComments(ticket.id, publicOnly, database);
 }
 
@@ -401,6 +445,9 @@ export async function assignTicketForUser(user, ticketId, { assigneeId, version,
     if (!previous) fail(404, 'Ticket not found');
     if (previous.version !== version) fail(409, 'Ticket changed; refresh before retry');
     let routingAssignment;
+    await requireTicketAction(trx, user, previous, 'assign');
+    if (['RESOLVED','CLOSED'].includes(previous.status)) fail(409, 'Finished tickets cannot be reassigned', 'INVALID_TICKET_STATE');
+    if (previous.assignee_id && previous.assignee_id !== assigneeId && (typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 1000)) fail(400, 'Transfer reason required', 'REASON_REQUIRED');
     if (hasRouting(previous)) {
       if (!settings) throw routingError(409, 'STALE_VERSION', 'Tuyến đã thay đổi; tải lại ticket trước khi lưu.');
       await requireTicketAction(trx, user, previous, 'assign');
@@ -463,12 +510,15 @@ export async function assignTicketForUser(user, ticketId, { assigneeId, version,
         message: `Ticket ${previous.ticket_code}`,
         deduplication_key: `assign:${previous.id}:${version}`,
       },
+      ...(previous.reporter_id !== assigneeId ? [{ recipient_id: previous.reporter_id, ticket_id: previous.id,
+        notification_type: 'ASSIGNED', title: 'Đã có kỹ thuật viên phụ trách', message: `Ticket ${previous.ticket_code}`,
+        deduplication_key: `assign-owner:${previous.id}:${version}` }] : []),
     ]);
-    if (hasRouting(previous)) {
+    {
       await insertAuditLog(
         {
           actor_id: user.id,
-          action: 'ROUTING_ASSIGNEE_UPDATED',
+          action: hasRouting(previous) ? 'ROUTING_ASSIGNEE_UPDATED' : 'TICKET_ASSIGNEE_UPDATED',
           entity_type: 'ticket',
           entity_id: String(previous.id),
           safe_metadata: {
@@ -490,6 +540,9 @@ export async function acknowledgeTicketForUser(user, ticketId, { version }, data
   return database.transaction(async trx => {
     const previous = await findTicketByIdForUpdate(ticketId, trx);
     if (!previous) fail(404, 'Ticket not found');
+    const currentActor = await findActiveUserForShare(user.id, {}, trx);
+    if (!currentActor) fail(401, 'Account inactive');
+    user = currentActor;
     if (previous.version !== version) fail(409, 'Ticket changed; refresh before retry');
     await requireTicketAction(trx, user, previous, 'handle');
     if (previous.acknowledged_at || previous.status === 'RESOLVED' || previous.status === 'CLOSED') {
@@ -542,6 +595,9 @@ export async function updateTicketStatusForUser(
   return database.transaction(async trx => {
     const previous = await findTicketByIdForUpdate(ticketId, trx);
     if (!previous) fail(404, 'Ticket not found');
+    const currentActor = await findActiveUserForShare(user.id, {}, trx);
+    if (!currentActor) fail(401, 'Account inactive');
+    user = currentActor;
     if (previous.version !== version) fail(409, 'Ticket changed; refresh before retry');
     if (previous.status === 'CLOSED') {
       fail(409, 'Closed tickets cannot be changed', 'INVALID_TICKET_STATE');
@@ -588,6 +644,7 @@ export async function updateTicketStatusForUser(
     if (changes.status === 'CLOSED') {
       changes.closed_at = now;
     }
+    await applyWorkLifecycle(trx,previous,status,message,now,user);
     await updateTicketById(previous.id, changes, trx);
 
     const optionalCommentText = message || (previous.status === 'RESOLVED' && status === 'IN_PROGRESS' ? reason : null);
@@ -639,6 +696,10 @@ export async function updateTicketStatusForUser(
       },
       trx
     );
+    if (previous.reporter_id !== user.id) await createNotifications(trx, [{ recipient_id: previous.reporter_id,
+      ticket_id: previous.id, notification_type: status === 'RESOLVED' ? 'RESOLVED' : status === 'PENDING_USER' ? 'INFORMATION_REQUESTED' : 'STATUS_CHANGED',
+      title: status === 'RESOLVED' ? 'Yêu cầu đã được xử lý' : status === 'PENDING_USER' ? 'IT cần bạn bổ sung thông tin' : 'Yêu cầu đã cập nhật trạng thái',
+      message: `Ticket ${previous.ticket_code}`, deduplication_key: `status:${previous.id}:${changes.version}:${previous.reporter_id}` }]);
     return presentRouting(trx, user, await findTicketById(previous.id, trx));
   });
 }

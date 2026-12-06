@@ -1,0 +1,16 @@
+import {Router} from 'express';
+import {requireAuth,requireActiveUser,requireRole} from '../middleware/authMiddleware.js';
+import {asyncHandler} from '../utils/asyncHandler.js';
+import * as service from '../services/appointmentService.js';
+import * as v from '../validators/appointmentValidator.js';
+const router=Router(),staff=requireRole('ADMIN','IT_AGENT');router.use(['/appointments','/appointment-slots'],requireAuth,requireActiveUser);
+router.get('/appointments/staff',asyncHandler(async(req,res)=>res.json(await service.appointmentStaff(req.user,req.query))));
+router.get('/appointment-slots',asyncHandler(async(req,res)=>res.json(await service.listAppointmentSlots(req.user,req.query))));
+router.post('/appointment-slots',staff,asyncHandler(async(req,res)=>res.status(201).json(await service.createAppointmentSlot(req.user,v.appointmentSlot(req.body)))));
+router.post('/appointment-slots/:id/cancel',staff,asyncHandler(async(req,res)=>res.json(await service.cancelAppointmentSlot(req.user,v.appointmentId(req.params.id),v.slotCancellation(req.body)))));
+router.get('/appointments',asyncHandler(async(req,res)=>res.json(await service.listAppointments(req.user,req.query))));
+router.post('/appointments',asyncHandler(async(req,res)=>res.status(201).json(await service.bookAppointment(req.user,v.appointmentBooking(req.body)))));
+router.get('/appointments/:id',asyncHandler(async(req,res)=>res.json(await service.readAppointment(req.user,v.appointmentId(req.params.id)))));
+router.get('/appointments/:id/history',asyncHandler(async(req,res)=>res.json(await service.appointmentHistory(req.user,v.appointmentId(req.params.id),v.appointmentCursor(req.query)))));
+router.post('/appointments/:id/actions',asyncHandler(async(req,res)=>res.json(await service.changeAppointment(req.user,v.appointmentId(req.params.id),v.appointmentAction(req.body)))));
+export default router;

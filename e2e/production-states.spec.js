@@ -96,13 +96,35 @@ test('production Rules does not show an empty result while loading', async ({ pa
 
 test('production Dashboard displays an API error and retries successfully', async ({ page }) => {
   let fail = true;
+  const report = {
+    summary: { total: 0, mttaSeconds: null, mttrSeconds: null, slaEvaluated: 0, slaCompliant: 0,
+      slaCompliancePercent: null, resolvedCount: 0, openBacklogCount: 0, slaBreachedCount: 0,
+      avgSlaPausedSeconds: null, resolutionRatePercent: null, incidentTotal: 0,
+      incidentMttrSeconds: null, incidentMttrCount: 0, incidentResolvedCount: 0 },
+    daily: [], prioritiesData: [], categories: [],
+    hotspots: { outage_detected: false, hotspot_count: 0, hotspots: [] },
+    serviceMetrics: {
+      selfService: { percent: null, resolved: 0, unresolved: 0, notTried: 0,
+        formula: 'RESOLVED / (RESOLVED + UNRESOLVED)', source: 'diagnostic_sessions' },
+      knowledgeReuse: { reuses: 0, articles: 0, formula: 'Unique per revision and user' },
+      csat: { eligible: 0, responses: 0, averageRating: null, responsePercent: null,
+        formula: 'average = sum/responses', source: 'ticket_csat' },
+      mttr: { incidentSeconds: null, eligibleIncidents: 0, formula: 'mean elapsed', source: 'tickets' },
+      sla: { compliancePercent: null, compliant: 0, evaluated: 0, breached: 0,
+        formula: 'eligible compliant/evaluated', source: 'tickets' },
+      reopened: { tickets: 0, events: 0, formula: 'distinct tickets', source: 'ticket_history' },
+      incidentRecurrence: { groupCount: 0, reportedGroups: [], limitation: 'Repeat signal only' },
+      workload: { asOfUtc: '2026-12-06 00:00:00', openTickets: 0, unassigned: 0,
+        waitingForUser: 0, pendingServiceApproval: 0, teams: [], hasMore: false,
+        formula: 'open now', source: 'tickets' },
+    },
+  };
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
     const dashboard = path.includes('/analytics/');
     const data = path.endsWith('/auth/me') ? { user: { id: 1, role: 'ADMIN', full_name: 'Benchmark Admin' } }
       : path.endsWith('/tickets') ? { items: [], total: 0, page: 1, pageSize: 30 }
-        : path.endsWith('/analytics/summary') ? { total: 0, mttaSeconds: null, mttrSeconds: null,
-          slaCompliancePercent: null, slaCompliant: 0, slaEvaluated: 0 }
+      : path.endsWith('/analytics/report') ? report
           : path.endsWith('/notifications') ? { items: [], unreadCount: 0 } : [];
     await route.fulfill({ status: dashboard && fail ? 503 : 200, contentType: 'application/json',
       headers: { 'Access-Control-Allow-Origin': 'http://127.0.0.1:4173', 'Access-Control-Allow-Credentials': 'true' },

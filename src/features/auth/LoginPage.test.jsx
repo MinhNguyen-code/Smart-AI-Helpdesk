@@ -50,7 +50,7 @@ describe('LoginPage redesign (/login)', () => {
 
     // Right login card & Google OAuth link
     expect(
-      screen.getByText('Sử dụng tài khoản Google đã được quản trị viên phê duyệt để truy cập không gian làm việc.')
+      screen.getByText('Đăng nhập bằng Google. Tài khoản mới cần quản trị viên phê duyệt trước khi truy cập không gian làm việc.')
     ).toBeTruthy();
     const googleLink = screen.getByRole('link', { name: /Tiếp tục với Google/i });
     expect(googleLink.getAttribute('href')).toBe('/api/v1/auth/google');

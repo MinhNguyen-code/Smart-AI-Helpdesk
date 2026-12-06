@@ -11,7 +11,7 @@
 }
 .ticket-progress-steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--ticket-stages, 3), minmax(0, 1fr));
   gap: 12px;
   list-style: none;
   padding: 0;
@@ -62,7 +62,7 @@
   .ticket-progress { padding: 8px 20px; }
   .ticket-progress-label { display: none; }
   .ticket-progress-steps { gap: 6px; margin-top: 0; }
-  .ticket-progress-steps li { gap: 5px; font-size: 10px; }
+  .ticket-progress-steps li { gap: 5px; font-size: 10px; flex-direction: column; text-align: center; }
   .ticket-progress-steps .step-marker { flex-basis: 20px; height: 20px; font-size: 10px; }
   .ticket-progress-refresh { padding: 10px 20px; }
   .ticket-mobile-summary {

@@ -13,6 +13,7 @@ import {
 import { fail } from '../errors/AppError.js';
 import { fiveStateWorkflowEnabled } from '../policies/ticketPolicy.js';
 import { detectImageMimeType } from '../utils/imageSignature.js';
+import { parseIsoDate } from '../utils/dateRange.js';
 
 const UUID_V4_PATTERN = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 
@@ -47,7 +48,17 @@ export function ticketListOptions(input = {}) {
   ) {
     fail(400, 'Invalid ticket list filters');
   }
-  return { page, search: search.trim(), priority, sort, scope };
+  const extra = {};
+  for (const key of ['category_id', 'unit_id', 'assignee_id']) if (input[key] !== undefined && input[key] !== '') {
+    const value = Number(input[key]);
+    if (!Number.isSafeInteger(value) || value < 1) fail(400, 'Invalid ticket filter'); extra[key] = value;
+  }
+  if (input.unassigned !== undefined) { if (!['true', 'false'].includes(String(input.unassigned))) fail(400, 'Invalid assignment filter'); if (String(input.unassigned) === 'true') extra.unassigned = true; }
+  if (input.completed !== undefined) { if (!['true', 'false'].includes(String(input.completed))) fail(400, 'Invalid completion filter'); if (String(input.completed) === 'true') extra.completed = true; }
+  if (input.sla !== undefined && input.sla !== '') { if (!['soon', 'overdue'].includes(input.sla)) fail(400, 'Invalid SLA filter'); extra.sla = input.sla; }
+  for (const key of ['start_date', 'end_date']) if (input[key]) { parseIsoDate(input[key]); extra[key] = input[key]; }
+  if (extra.start_date && extra.end_date && extra.start_date > extra.end_date) fail(400, 'Invalid date range');
+  return { page, search: search.trim(), priority, sort, scope, ...extra };
 }
 
 export function validateTicketStatusFilter(status, fiveStates = fiveStateWorkflowEnabled()) {
@@ -69,6 +80,8 @@ export function validateTicketRoutingStatusFilter(routingStatus, isRoutingEnable
 
 export function validateCreateTicketInput(body = {}, isRoutingEnabled = false) {
   const { title, description, impact, request_id: requestId } = body;
+  const diagnosticSessionId=body.diagnostic_session_id;
+  if(diagnosticSessionId!==undefined&&(typeof diagnosticSessionId!=='string'||!/^[a-f0-9]{32}$/.test(diagnosticSessionId)))fail(400,'Invalid diagnostic session','INVALID_INPUT');
   const categoryId = body.category_id ?? null;
   if (requestId !== undefined && requestId !== null) {
     if (typeof requestId !== 'string' || !UUID_V4_PATTERN.test(requestId)) {
@@ -93,6 +106,7 @@ export function validateCreateTicketInput(body = {}, isRoutingEnabled = false) {
     impact,
     category_id: categoryId,
     ...(requestId ? { request_id: requestId.toLowerCase() } : {}),
+    ...(diagnosticSessionId?{diagnostic_session_id:diagnosticSessionId}:{}),
   };
 }
 

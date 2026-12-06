@@ -7,7 +7,7 @@ const labels = {
 };
 const messageLabels = { request_information: 'Thông tin cần bổ sung', resolve: 'Tóm tắt kết quả xử lý' };
 
-export default function TicketWorkflowActions({ ticket, agents, userId, busy, onCommand }) {
+export default function TicketWorkflowActions({ ticket, agents, userId, busy, onCommand, workState }) {
   const [selection, setSelection] = useState('');
   const action = ticket.allowed_actions.includes(selection) ? selection : '';
   const options = ticket.allowed_actions.filter(key => Object.hasOwn(labels, key));
@@ -18,6 +18,7 @@ export default function TicketWorkflowActions({ ticket, agents, userId, busy, on
   return <form onSubmit={async event => {
     event.preventDefault();
     if (!action) return;
+    if(action==='resolve'&&workState?.required&&!workState.ready)return;
     const values = new FormData(event.currentTarget);
     const fields = {};
     if (values.has('message')) fields.message = values.get('message');
@@ -28,9 +29,9 @@ export default function TicketWorkflowActions({ ticket, agents, userId, busy, on
     if (action === 'unassign') fields.assignee_id = null;
     if (await onCommand(action, fields)) setSelection('');
   }}>
-    <label>Thao tác<select value={action} disabled={busy} onChange={event => setSelection(event.target.value)}>
+    <label>Thao tác<select aria-label="Thao tác" value={action} disabled={busy} onChange={event => setSelection(event.target.value)}>
       <option value="">Chọn thao tác…</option>
-      {options.map(key => <option key={key} value={key}>{labels[key]}</option>)}
+      {options.map(key => <option key={key} value={key} disabled={key==='resolve'&&workState?.required&&!workState.ready}>{labels[key]}</option>)}
     </select></label>
     <div key={action}>
       {action === 'assign' && <label>Kỹ thuật viên<select name="assignee" required defaultValue="">
@@ -38,11 +39,12 @@ export default function TicketWorkflowActions({ ticket, agents, userId, busy, on
         {agents.filter(agent => ![ticket.reporter_id, ticket.assignee_id].includes(agent.id)).map(agent =>
           <option key={agent.id} value={agent.id}>{agent.full_name}</option>)}
       </select></label>}
-      {messageLabels[action] && <label>{messageLabels[action]}<textarea name="message" required maxLength={10000} /></label>}
+      {messageLabels[action] && <label>{messageLabels[action]}<textarea name="message" required maxLength={10000} defaultValue={action==='resolve'?workState?.summary||'':''} /></label>}
       {reason && <label>Lý do<textarea name="reason" required maxLength={1000} /></label>}
       {oversight && <label>Lý do can thiệp của quản trị viên<textarea name="oversight" required maxLength={1000} /></label>}
     </div>
     {action === 'confirm' && <p className="muted">Sau khi đóng, ticket không thể mở lại.</p>}
-    {action && <button className="button secondary" disabled={busy}>{labels[action]}</button>}
+    {workState?.required&&!workState.ready&&options.includes('resolve')&&<p className="muted">Lưu đầy đủ hồ sơ xử lý và bước kiểm chứng trước khi ghi nhận đã xử lý.</p>}
+    {action && <button className="button secondary" disabled={busy||(action==='resolve'&&workState?.required&&!workState.ready)}>{labels[action]}</button>}
   </form>;
 }

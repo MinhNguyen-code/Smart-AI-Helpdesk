@@ -3,10 +3,12 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Ticket, Kanban, Clock3, Users, MessageSquare,
   SlidersHorizontal, BarChart3, Headphones, GraduationCap, Workflow,
-  ChevronLeft, ChevronRight, ChevronDown, Search, LogOut, Menu, Plus
+  ChevronLeft, ChevronRight, ChevronDown, Search, LogOut, Menu, Plus, Wrench, Network, BookOpen, Activity, AlertTriangle, Package, CalendarDays
 } from 'lucide-react';
 import NotificationMenu from '../features/notifications/NotificationMenu';
+import {ThemeToggle} from './ThemeProvider';
 import SmartCopilotWidget from './SmartCopilotWidget';
+import { displayName as safeDisplayName } from '../utils/privacy';
 
 const STORAGE_KEY = 'smart_helpdesk_sidebar_collapsed';
 
@@ -36,6 +38,7 @@ export default function AppShell({
   menu,
   setMenu,
   mutate,
+  copilotTicketId,
   onOpenTicketById,
   onLogout,
   children,
@@ -72,8 +75,9 @@ export default function AppShell({
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [userMenuOpen]);
 
-  const displayName = preview ? 'Xem mẫu' : (user?.full_name || 'Người dùng');
-  const displayRole = preview ? 'Minh họa' : (user?.role || 'END_USER');
+  const endUser = user?.role === 'END_USER';
+  const displayName = safeDisplayName(user?.full_name, preview ? 'Xem mẫu' : 'Người dùng');
+  const displayRole = roleLabels[user?.role] || 'Người dùng';
   const displayInitial = preview ? 'M' : (user?.full_name?.slice(0, 1) || 'U');
 
   const isOverviewActive = path === '/';
@@ -88,7 +92,7 @@ export default function AppShell({
   function handleGlobalSearchSubmit(event) {
     event.preventDefault();
     if (!['/kanban', '/tickets'].includes(path)) {
-      navigate(url('/kanban'));
+      navigate(url('/tickets'));
     }
   }
 
@@ -126,8 +130,11 @@ export default function AppShell({
         </div>
 
         <div className="sidebar-scroll">
-          <div className="sidebar-section-label">{collapsed ? '•' : 'Vận hành'}</div>
+          <div className="sidebar-section-label">{collapsed ? '•' : endUser ? 'Cổng hỗ trợ IT' : user?.role==='IT_AGENT' ? 'Không gian kỹ thuật' : 'Điều hành'}</div>
           <nav aria-label="Menu vận hành">
+            {endUser ? <>
+              {[[ '/',LayoutDashboard,'Trang chủ'],['/tickets/new',Plus,'Gửi yêu cầu hỗ trợ'],['/tickets',Ticket,'Yêu cầu của tôi'],['/chat',MessageSquare,'Trao đổi với IT'],['/assistant',Headphones,'Trợ lý hỗ trợ IT'],['/guides',GraduationCap,'Hướng dẫn hỗ trợ'],['/profile',Users,'Tài khoản cá nhân']].map(([target,Icon,label])=><NavLink to={url(target)} end key={target} title={label} className={path===target?'active':''}><Icon size={18}/>{!collapsed&&<span>{label}</span>}</NavLink>)}
+            </> : <>
             <NavLink
               to={url('/')}
               end
@@ -202,8 +209,26 @@ export default function AppShell({
               <MessageSquare size={18} aria-hidden="true" />
               {!collapsed && <span>Trao đổi nội bộ</span>}
             </NavLink>
+            <NavLink to={url('/assistant')} className={path === '/assistant' ? 'active' : ''} title="Trợ lý IT">
+              <Headphones size={18} aria-hidden="true" />
+              {!collapsed && <span>Trợ lý IT</span>}
+            </NavLink>
+            </>}
           </nav>
 
+          <div className="sidebar-section-label">{collapsed?'•':endUser?'Tự phục vụ':'Công cụ hỗ trợ'}</div>
+          <nav aria-label="Menu công cụ">
+            <NavLink to={url('/catalog')} className={path==='/catalog'?'active':''} title="Danh mục dịch vụ"><BookOpen size={18}/>{!collapsed&&<span>Danh mục dịch vụ</span>}</NavLink>
+            {!endUser&&<NavLink to={url('/runbooks')} className={path==='/runbooks'?'active':''} title="Runbook kỹ thuật"><BookOpen size={18}/>{!collapsed&&<span>Runbook kỹ thuật</span>}</NavLink>}
+            {!endUser&&<NavLink to={url('/incidents')}><AlertTriangle size={18}/><span>Sự cố & Problem</span></NavLink>}
+            <NavLink to={url('/devices')}><Package size={18}/><span>{endUser?'Thiết bị của tôi':'Tài sản & thiết bị'}</span></NavLink>
+            <NavLink to={url('/appointments')}><CalendarDays size={18}/><span>Lịch hỗ trợ</span></NavLink>
+            <NavLink to={url('/service-status')}><Activity size={18}/><span>Trạng thái dịch vụ</span></NavLink>
+            <NavLink to={url('/diagnostics')} className={path==='/diagnostics'?'active':''} title="Chẩn đoán sự cố"><Activity size={18}/>{!collapsed&&<span>Chẩn đoán sự cố</span>}</NavLink>
+            {!endUser&&<NavLink to={url('/guides')} className={path==='/guides'?'active':''} title="Kho tri thức"><BookOpen size={18}/>{!collapsed&&<span>Kho tri thức</span>}</NavLink>}
+            <NavLink to={url('/tools')} className={path==='/tools'?'active':''} title="Bộ công cụ IT"><Wrench size={18}/>{!collapsed&&<span>Bộ công cụ IT</span>}</NavLink>
+            {!endUser&&<NavLink to={url('/technical-tools')} className={path==='/technical-tools'?'active':''} title="Bộ công cụ kỹ thuật"><Network size={18}/>{!collapsed&&<span>Công cụ kỹ thuật</span>}</NavLink>}
+          </nav>
           {admin && (
             <>
               <div className="sidebar-section-label">{collapsed ? '•' : 'Quản trị'}</div>
@@ -298,10 +323,11 @@ export default function AppShell({
               <span>IT Desk</span>
             </span>
             <span aria-hidden="true">/</span>
-            <strong>{routeLabels[path] || 'Không gian làm việc'}</strong>
+            <strong>{(endUser ? {'/':'Trang chủ','/tickets':'Yêu cầu của tôi','/chat':'Trao đổi với IT'}[path] : null) || routeLabels[path] || 'Không gian làm việc'}</strong>
           </div>
 
           <div className="topbar-right">
+            <ThemeToggle/>
             <form className="topbar-search" onSubmit={handleGlobalSearchSubmit} role="search">
               <Search size={15} aria-hidden="true" />
               <input
@@ -316,8 +342,11 @@ export default function AppShell({
 
             {!preview && (
               <NotificationMenu
+                onService={id=>navigate(url('/service-status')+`${preview?'&':'?'}service=${id}`)}
+                onAppointment={id=>navigate(url('/appointments')+`${preview?'&':'?'}appointment=${encodeURIComponent(id)}`)}
                 mutate={mutate}
                 onTicket={onOpenTicketById}
+                onConversation={id=>navigate(url('/chat')+`${preview?'&':'?'}conversation=${id}`)}
               />
             )}
 
@@ -344,8 +373,9 @@ export default function AppShell({
                     <small>{roleLabels[user?.role] || (preview ? 'Chế độ xem giao diện mẫu' : displayRole)}</small>
                   </div>
                   <div className="topbar-user-menu-links">
-                    <Link to={url('/')} onClick={() => setUserMenuOpen(false)}>Tổng quan hệ thống</Link>
-                    <Link to={url('/kanban')} onClick={() => setUserMenuOpen(false)}>Bảng điều khiển Kanban</Link>
+                    <Link to={url('/profile')} onClick={() => setUserMenuOpen(false)}>Hồ sơ cá nhân</Link>
+                    <Link to={url('/')} onClick={() => setUserMenuOpen(false)}>{endUser?'Trang chủ hỗ trợ':'Tổng quan hệ thống'}</Link>
+                    {!endUser&&<Link to={url('/kanban')} onClick={() => setUserMenuOpen(false)}>Bảng điều khiển Kanban</Link>}
                     <Link to={url('/tickets/new')} onClick={() => setUserMenuOpen(false)}>Tạo yêu cầu hỗ trợ</Link>
                   </div>
                   <button
@@ -365,7 +395,7 @@ export default function AppShell({
         {children}
       </main>
 
-      <SmartCopilotWidget preview={preview} url={url} />
+      {!['/appointments','/devices','/incidents','/service-status','/assistant','/tools','/technical-tools','/guides','/diagnostics','/catalog','/runbooks'].includes(path)&&<SmartCopilotWidget key={user?.id+':'+user?.role} preview={preview} url={url} user={user} ticketId={copilotTicketId} onOpenTicketById={onOpenTicketById} />}
     </div>
   );
 }

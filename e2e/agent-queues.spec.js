@@ -24,7 +24,8 @@ async function fixture(page, role = 'IT_AGENT') {
       const items = tickets.filter(ticket => scope === 'all' || ticket.status !== 'RESOLVED'
         && (scope === 'mine' ? ticket.assignee_id === 20 : scope === 'team' ? ticket.owner_unit_id === 1 : ticket.routing_status === 'REVIEW_REQUIRED'));
       data = { items, total: items.length, page: 1, pageSize: 30, routing: true, queueCounts: { all: 5, mine: 1, team: 2, review: 1 } };
-    } else data = url.pathname.endsWith('/auth/me') ? { user: { id: 20, role, full_name: 'Kỹ thuật viên Mạng A' } }
+    } else data = url.pathname.endsWith('/tickets/filter-options') ? { units: [{ id: 1, name: 'IT Mạng' }, { id: 2, name: 'Phần cứng' }] }
+      : url.pathname.endsWith('/auth/me') ? { user: { id: 20, role, full_name: 'Kỹ thuật viên Mạng A' } }
       : url.pathname.endsWith('/routing/me') ? { enabled: true, version: 2, open_count: 1, capacity: 8, units: [{ id: 1, name: 'IT Mạng', is_available: true }] }
         : url.pathname.endsWith('/notifications') ? { items: [], unreadCount: 0 } : [];
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
@@ -63,8 +64,8 @@ test('Agent changes work queues, reads assignment/load/reason and sees approachi
 
 test('Reporter has no staff queue controls', async ({ page }) => {
   await fixture(page, 'END_USER');
-  await page.goto('/kanban');
-  await expect(page.locator('.ticket-card')).toHaveCount(5);
+  await page.goto('/tickets');
+  await expect(page.locator('.my-request-card')).toHaveCount(5);
   await expect(page.getByRole('region', { name: 'Hàng chờ công việc' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Việc của tôi/ })).toHaveCount(0);
 });

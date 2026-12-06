@@ -1,5 +1,6 @@
 import { promisify } from 'node:util';
 import config from '../config/index.js';
+import { getOwnAccessRequest } from '../services/accessRequestService.js';
 import {
   authenticateGoogleCallback,
   getAuthenticatedSessionUser,
@@ -24,10 +25,19 @@ export async function handleGoogleCallback(req, res) {
     await promisify(req.session.save.bind(req.session))();
     const user = await authenticateGoogleCallback(req.originalUrl, pending);
     await promisify(req.session.regenerate.bind(req.session))();
+    if (user.pendingAccess) {
+      req.session.onboarding = { requestId: user.requestId };
+      await promisify(req.session.save.bind(req.session))();
+      return res.redirect(`${config.clientUrl}/access/pending`);
+    }
     req.session.user = { id: user.id, role: user.role };
     await promisify(req.session.save.bind(req.session))();
     res.redirect(config.clientUrl);
-  } catch {
+  } catch (error) {
+    const code = /^[A-Z0-9_]{1,64}$/.test(error?.code || '') ? error.code : 'LOGIN_REJECTED';
+    console.warn(JSON.stringify({ event: 'google_login_rejected', code,
+      ...(code === 'ACCOUNT_NOT_APPROVED' ? error.accountDiagnostics : {}),
+    }));
     res.status(401).json({
       error: {
         code: 'LOGIN_REJECTED',
@@ -35,6 +45,11 @@ export async function handleGoogleCallback(req, res) {
       },
     });
   }
+}
+
+export async function getAccessStatus(req, res, next) {
+  try { res.json(await getOwnAccessRequest(req.session.onboarding)); }
+  catch (error) { next(error); }
 }
 
 export async function getCurrentUser(req, res, next) {

@@ -8,6 +8,14 @@ const argProject = process.argv
 const suite = process.env.PLAYWRIGHT_SUITE || argProject || 'preview';
 
 const suites = {
+  toolbox: {
+    testMatch: 'toolbox.spec.js',
+    timeout: 30000,
+    workers: 1,
+    use: { baseURL:'http://127.0.0.1:5193',browserName:'chromium',channel,
+      launchOptions:{args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']} },
+    webServer: {command:'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5193 --strictPort',url:'http://127.0.0.1:5193/login',reuseExistingServer:false,timeout:30000},
+  },
   preview: {
     testMatch: ['wireframe.spec.js', 'design-review.spec.js', 'private-files.spec.js'],
     timeout: 30000,

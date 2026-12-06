@@ -1,0 +1,10 @@
+export {businessToday} from '../../../shared/businessDate';
+export const assetTypes={LAPTOP:'Laptop',DESKTOP:'Máy tính để bàn',PRINTER:'Máy in',NETWORK:'Thiết bị mạng',PERIPHERAL:'Thiết bị ngoại vi',OTHER:'Thiết bị khác'};
+export const assetStates={IN_STOCK:'Trong kho, sẵn sàng cấp phát',IN_USE:'Đang sử dụng',MAINTENANCE:'Cần/đang bảo trì',RETIRED:'Ngừng sử dụng',LOST:'Đã báo mất'};
+export const ownershipLabels={PERSONAL:'Thiết bị cá nhân',ORGANIZATION:'Tài sản tổ chức'};
+export const specLabels={manufacturer:'Hãng sản xuất',model:'Dòng máy',cpu:'CPU',memory:'RAM',storage:'Ổ lưu trữ',os:'Hệ điều hành',note:'Ghi chú cấu hình'};
+export const outcomes={PASS:'Đã kiểm tra: đạt',ISSUE:'Đã kiểm tra: còn vấn đề',NOT_VERIFIED:'Chưa xác minh kết quả'};
+export const assetEvents={CREATED:'Khai báo thiết bị',UPDATED:'Cập nhật thông tin',ASSIGNED:'Cấp phát thiết bị',RECLAIMED:'Thu hồi thiết bị',MAINTENANCE:'Ghi nhận bảo trì'};
+export const freshAsset=(ownership='PERSONAL')=>({ownership,asset_code:'',name:'',type:'LAPTOP',support_unit_id:null,status:ownership==='PERSONAL'?'IN_USE':'IN_STOCK',serial_number:'',specifications:Object.fromEntries(Object.keys(specLabels).map(key=>[key,''])),purchased_on:null,warranty_until:null,is_archived:false,version:0});
+const fields=Object.keys(freshAsset());
+export const assetFields=record=>Object.fromEntries(fields.map(key=>[key,record[key]]));

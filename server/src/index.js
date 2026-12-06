@@ -7,7 +7,7 @@ let slaWorker;
 let startupCheck;
 let stopping = false;
 
-const server = app.listen(config.port, () => {
+const server = app.listen(config.port, config.host, () => {
   if (stopping) return;
   console.log(`====================================================`);
   console.log(`🚀 Smart IT Helpdesk Server started on port ${config.port}`);

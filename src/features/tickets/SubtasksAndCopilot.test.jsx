@@ -149,10 +149,10 @@ describe('SmartCopilotWidget', () => {
     );
 
     fireEvent.click(
-      screen.getByRole('button', { name: /Trợ lý AI Chẩn đoán & Phân loại \(Smart IT Copilot\)/i })
+      screen.getByRole('button', { name: 'Trợ lý hỗ trợ IT' })
     );
     fireEvent.click(
-      screen.getByRole('button', { name: /Phòng lab mất Wi-Fi và máy in không nhận lệnh/i })
+      screen.getByRole('button', { name: 'Máy tính của tôi không kết nối được Wi-Fi' })
     );
 
     await waitFor(() =>
@@ -162,10 +162,11 @@ describe('SmartCopilotWidget', () => {
       )
     );
 
-    expect(await screen.findByText('Checklist tự xử lý nhanh (First-Aid Runbook)')).toBeTruthy();
-    expect(screen.getByText('Kết quả Triage & SLA dự kiến')).toBeTruthy();
-    expect(screen.getByText('Đề xuất phân rã Subtasks đa đơn vị')).toBeTruthy();
-    expect(screen.getByText('Kiểm tra modem/switch')).toBeTruthy();
+    await waitFor(()=>expect(screen.getByText(/Gemini chưa khả dụng/)).toBeTruthy());
+    expect(screen.queryByText('Phân loại dự kiến: P2')).toBeNull();
+    expect(screen.getByText(/Gemini chưa khả dụng/)).toBeTruthy();
+    const posted = JSON.parse(apiClient.mock.calls.find(([endpoint]) => endpoint === '/copilot/ask')[1].body);
+    expect(posted).not.toHaveProperty('role');
 
     fireEvent.click(screen.getByRole('button', { name: /Chuyển sang Tạo Ticket với nội dung này/i }));
     expect(await screen.findByText('CREATE_TICKET_PAGE')).toBeTruthy();

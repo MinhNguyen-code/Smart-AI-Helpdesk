@@ -16,6 +16,7 @@ it.each([429, 503])('offers session recovery instead of a false logout after HTT
     }
     if (endpoint.split('?')[0] === '/tickets') return { items: [], total: 0 };
     if (endpoint === '/categories') return [];
+    if (endpoint === '/portal') return {counts:{},recent:[],updates:[],unread:0};
     if (endpoint.startsWith('/notifications')) return { items: [], unreadCount: 0 };
     throw new Error(`Unexpected request: ${endpoint}`);
   });
@@ -24,7 +25,8 @@ it.each([429, 503])('offers session recovery instead of a false logout after HTT
   expect(screen.queryByRole('link', { name: /Tiếp tục với Google/ })).toBeNull();
   expect(sessionRequests).toBe(1);
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra lại phiên đăng nhập' }));
-  await waitFor(() => expect(screen.getByRole('heading', { name: 'Bảng Kanban Tương tác' })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('heading', { name: /Bộ phận IT có thể giúp gì/ })).toBeTruthy());
+  expect(screen.queryByRole('heading',{name:'Bảng Kanban Tương tác'})).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(sessionRequests).toBe(2);
 });

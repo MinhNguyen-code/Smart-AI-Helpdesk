@@ -28,7 +28,7 @@ export const FIVE_STATE_TRANSITIONS = Object.freeze({
 
 export const COMMENT_VISIBILITIES = Object.freeze(['public', 'internal']);
 
-export const TICKET_LIST_SORTS = Object.freeze(['newest', 'sla', 'priority']);
+export const TICKET_LIST_SORTS = Object.freeze(['newest', 'sla', 'priority', 'updated', 'oldest']);
 export const TICKET_LIST_SCOPES = Object.freeze(['all', 'mine', 'team', 'review']);
 export const TICKET_PAGE_SIZE = 30;
 

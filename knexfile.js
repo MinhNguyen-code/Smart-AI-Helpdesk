@@ -2,6 +2,11 @@ import dotenv from 'dotenv';
 import { assertTarget, assertIdentity } from './server/src/db/targetPolicy.js';
 dotenv.config();
 
+const productionPoolMax = Number(process.env.DB_POOL_MAX || 4);
+if (!Number.isInteger(productionPoolMax) || productionPoolMax < 1 || productionPoolMax > 10) {
+  throw new Error('DB_POOL_MAX must be an integer from 1 to 10');
+}
+
 /**
  * @type { Object.<string, import("knex").Knex.Config> }
  */
@@ -69,8 +74,8 @@ const configurations = {
       connectTimeout: 5000,
     },
     pool: {
-      min: 2,
-      max: 10,
+      min: 0,
+      max: productionPoolMax,
     },
     migrations: {
       directory: './server/migrations',

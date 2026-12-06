@@ -1,5 +1,6 @@
 import { STAFF_ROLES } from '../constants/domainConstants.js';
 import { db } from '../db/index.js';
+import {assertServiceApproval} from '../policies/serviceApprovalPolicy.js';
 import {
   chooseAgent,
   decideUnit,
@@ -28,6 +29,9 @@ import {
   listAgentActiveUnitMemberships,
   listAllSupportUnits,
   listAssignableUnitAgents,
+  listRoutingUnitsByIds,
+  listRoutingMembershipsForUser,
+  listAssignableAgentsByUnits,
   listCategoryUnitRoutes,
   listCategoryUnitRoutesWithStatus,
   listUnitCandidatesForUpdate,
@@ -120,9 +124,9 @@ export async function allocateAgent(trx, unitId, reporterId, settings, explicit,
   };
 }
 
-export async function initialRouting(trx, fields, reporterId) {
+export async function initialRouting(trx, fields, reporterId, lockedSettings=null) {
   if (!routingEnabled()) return {};
-  const settings = await lockRouting(trx);
+  const settings = lockedSettings||await lockRouting(trx);
   const rows = await listCategoryUnitRoutesWithStatus(trx);
   const decision = decideUnit(fields, rows.map(row => ({ ...row, keywords: parse(row.keywords) })));
   const allocation = decision.unit_id
@@ -148,12 +152,23 @@ export async function initialRouting(trx, fields, reporterId) {
   };
 }
 
+export async function initialServiceRouting(trx,service,reporterId,lockedSettings=null){
+ const settings=routingEnabled()?(lockedSettings||await lockRouting(trx)):null;
+ const allocation=service.owner_unit_id&&settings&&!service.approval_required?await allocateAgent(trx,service.owner_unit_id,reporterId,settings):{assignee_id:null};
+ return{owner_unit_id:service.owner_unit_id,assignee_id:allocation.assignee_id,routing_status:!service.owner_unit_id?'REVIEW_REQUIRED':allocation.assignee_id?'ASSIGNED':'TEAM_QUEUE',routing_evidence:JSON.stringify({source:'service_catalog',reason:'Đội phụ trách theo snapshot dịch vụ; phê duyệt không đồng nghĩa hoàn thành.',service_id:service.id,version:service.version,...allocation})};
+}
+
 export async function ticketRoutingPermissions(database, user, ticket, lock = false) {
   if (!hasRouting(ticket)) return null;
   const member =
     user.role === 'IT_AGENT' && ticket.owner_unit_id
       ? await findUnitMembership(ticket.owner_unit_id, user.id, lock, database)
       : null;
+  return routingPermissionsFromMembership(user,ticket,member);
+}
+
+export function routingPermissionsFromMembership(user,ticket,member){
+  if(!hasRouting(ticket))return null;
   const reporter = ticket.reporter_id === user.id;
   const admin = user.role === 'ADMIN';
   const activeTicket = !['RESOLVED', 'CLOSED'].includes(ticket.status);
@@ -167,10 +182,31 @@ export async function ticketRoutingPermissions(database, user, ticket, lock = fa
   };
 }
 
+// List presentation only: request-local hints, never mutation authorization.
+// Transactional actions and detail reads keep their fresh/locking checks.
+export async function routingPresentationContext(database,user,tickets){
+  const ids=[...new Set(tickets.filter(hasRouting).map(t=>t.owner_unit_id).filter(Boolean))];
+  const [units,members]=ids.length?await Promise.all([listRoutingUnitsByIds(ids,database),user.role==='IT_AGENT'?listRoutingMembershipsForUser(user.id,ids,database):[]]):[[],[]];
+  const context={userId:user.id,role:user.role,units:new Map(units.map(r=>[r.id,r])),members:new Set(members.map(r=>r.unit_id)),assignable:new Map()};
+  const assignUnits=[...new Set(tickets.filter(t=>t.owner_unit_id&&routingPermissionsFromMembership(user,t,context.members.has(t.owner_unit_id))?.can_assign).map(t=>t.owner_unit_id))];
+  if(assignUnits.length)for(const r of await listAssignableAgentsByUnits(assignUnits,database)){const rows=context.assignable.get(r.unit_id)||[];rows.push({id:r.id,full_name:r.full_name});context.assignable.set(r.unit_id,rows);}
+  return context;
+}
+
 export async function requireTicketAction(database, user, ticket, action, visibility) {
-  if (!hasRouting(ticket)) return;
   const current = await findActiveUserForShare(user.id, {}, database);
   if (!current) throw routingError(401, 'ACCOUNT_INACTIVE', 'Tài khoản không hoạt động.');
+  assertServiceApproval(ticket,action);
+  if (!hasRouting(ticket)) {
+    const reporter = current.id === ticket.reporter_id;
+    const handling = current.role === 'ADMIN' || (current.role === 'IT_AGENT' && !reporter && ticket.assignee_id === current.id);
+    const eligible = current.role === 'IT_AGENT' && !reporter && !ticket.assignee_id
+      && (!ticket.owner_unit_id || await findUnitMembership(ticket.owner_unit_id, current.id, true, database));
+    const allowed = ticket.status !== 'CLOSED' && (action === 'reply' ? (visibility !== 'internal' && reporter) || handling
+      : action === 'attach' ? reporter || handling : action === 'assign' ? current.role === 'ADMIN' || eligible : handling);
+    if (!allowed) throw routingError(403, 'TICKET_ACTION_FORBIDDEN', 'Chỉ người gửi, kỹ thuật viên phụ trách hoặc quản trị viên được thực hiện thao tác phù hợp.');
+    return;
+  }
   const permissions = await ticketRoutingPermissions(database, current, ticket, true);
   const reporter = ticket.reporter_id === user.id;
   const allowed =
@@ -199,17 +235,19 @@ export async function routingRecipients(database, ticket) {
   return [...new Set([...admins, ...agents])].filter(id => id !== ticket.reporter_id);
 }
 
-export async function presentRouting(database, user, ticket, loads) {
-  const permissions = await ticketRoutingPermissions(database, user, ticket);
+export async function presentRouting(database, user, ticket, loads, readContext) {
+  const {service_request_hash:_requestHash,...safeTicket}=ticket;
+  const context=readContext?.userId===user.id&&readContext?.role===user.role?readContext:null;
+  const permissions = context?routingPermissionsFromMembership(user,ticket,context.members.has(ticket.owner_unit_id)):await ticketRoutingPermissions(database, user, ticket);
   if (!permissions) {
     return routingEnabled() && user.role === 'ADMIN' && !['RESOLVED', 'CLOSED'].includes(ticket.status)
-      ? { ...ticket, can_route_legacy: true }
-      : ticket;
+      ? { ...safeTicket, can_route_legacy: true }
+      : safeTicket;
   }
   const unit =
-    ticket.owner_unit_id && (await findSupportUnitById(ticket.owner_unit_id, ['name', 'code'], database));
+    ticket.owner_unit_id && (context?context.units.get(ticket.owner_unit_id):await findSupportUnitById(ticket.owner_unit_id, ['name', 'code'], database));
   const result = {
-    ...ticket,
+    ...safeTicket,
     owner_unit_name: unit?.name || null,
     owner_unit_code: unit?.code || null,
     routing_permissions: permissions,
@@ -236,7 +274,7 @@ export async function presentRouting(database, user, ticket, loads) {
     }
   }
   if (permissions.can_assign && ticket.owner_unit_id) {
-    result.routing_assignable_agents = await listAssignableUnitAgents(
+    result.routing_assignable_agents = context?(context.assignable.get(ticket.owner_unit_id)||[]).filter(agent=>agent.id!==ticket.reporter_id):await listAssignableUnitAgents(
       ticket.owner_unit_id,
       ticket.reporter_id,
       database
@@ -445,6 +483,7 @@ export async function manualRouteTicket(user, { ticketId, unit_id, version, reas
     }
     const before = await findTicketByIdForUpdate(ticketId, trx);
     if (!before) throw routingError(404, 'TICKET_NOT_FOUND', 'Không tìm thấy ticket.');
+    assertServiceApproval(before,'assign');
     if (before.version !== version) {
       throw routingError(409, 'STALE_VERSION', 'Ticket đã thay đổi; tải lại trước khi lưu.');
     }
@@ -514,6 +553,9 @@ export async function manualRouteTicket(user, { ticketId, unit_id, version, reas
         deduplication_key: `route:${before.id}:${changes.version}:${id}`,
       }))
     );
+    await createNotifications(trx,[{recipient_id:before.reporter_id,ticket_id:before.id,notification_type:'ASSIGNED',
+      title:changes.assignee_id?'Đã có kỹ thuật viên phụ trách':'Yêu cầu đã chuyển đến đội hỗ trợ',message:`Ticket ${before.ticket_code}`,
+      deduplication_key:`route-owner:${before.id}:${changes.version}`}]);
     return findTicketById(before.id, trx);
   });
   return presentRouting(database, user, ticket);

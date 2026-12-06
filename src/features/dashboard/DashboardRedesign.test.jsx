@@ -75,6 +75,7 @@ function mockSessionForRole(role = 'ADMIN') {
         user: { id: 1, full_name: `User ${role}`, role },
       });
     }
+    if (endpoint === '/portal') return Promise.resolve({counts:{OPEN:1,IN_PROGRESS:1,RESOLVED:1},recent:sampleApiTickets,updates:[],unread:0});
     if (endpoint.startsWith('/tickets/')) {
       const id = Number(endpoint.split('/').pop());
       const found = sampleApiTickets.find(t => t.id === id) || sampleApiTickets[0];
@@ -192,14 +193,15 @@ describe('Dashboard Overview & Collapsible AppShell', () => {
     );
 
     await waitFor(
-      () => expect(screen.getByRole('heading', { name: 'Tổng quan', level: 1 })).toBeTruthy(),
+      () => expect(screen.getByRole('heading', { name: /Bộ phận IT có thể giúp gì/, level: 1 })).toBeTruthy(),
       { timeout: 15000 }
     );
 
     const nav = screen.getByLabelText('Điều hướng chính');
-    expect(within(nav).getByText('Tổng quan')).toBeTruthy();
-    expect(within(nav).getByText('Ticket')).toBeTruthy();
-    expect(within(nav).getByText('Kanban')).toBeTruthy();
+    expect(within(nav).getByText('Trang chủ')).toBeTruthy();
+    expect(within(nav).getByText('Yêu cầu của tôi')).toBeTruthy();
+    expect(within(nav).queryByText('Kanban')).toBeNull();
+    expect(within(nav).getByText('Trao đổi với IT')).toBeTruthy();
 
     // Admin menus must be hidden for END_USER
     expect(within(nav).queryByText('Người dùng')).toBeNull();

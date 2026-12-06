@@ -1,0 +1,14 @@
+import {useEffect,useState} from 'react';
+import {Link} from 'react-router-dom';
+import {apiClient} from '../../api/client';
+import {displayName} from '../../utils/privacy';
+import './portal.css';
+export default function AgentWorkspace({user,preview,url,onOpenTicket,refreshKey=0}){
+ const [data,setData]=useState(preview?{counts:{},recent:[],teams:[]}:null),[error,setError]=useState('');
+ useEffect(()=>{if(preview)return;let active=true;apiClient('/workspace').then(result=>{if(active){setData(result);setError('');}}).catch(failure=>{if(active)setError(failure.message);});return()=>{active=false;};},[preview,user.id,refreshKey]);
+ return <div className="support-portal"><header className="page-header"><div><small>IT OPERATIONS WORKSPACE</small><h1>Công việc của {displayName(user.full_name)}</h1><p>Tiếp nhận yêu cầu, phối hợp trong đội và theo dõi những ticket bạn phụ trách.</p></div><Link className="button primary" to={url('/kanban')}>Mở Kanban điều phối</Link></header>{error&&<p className="alert" role="alert">{error}</p>}
+ <nav className="runbook-workspace-links" aria-label="Công cụ điều tra"><Link className="button secondary" to={url('/technical-tools')}>Công cụ kỹ thuật</Link><Link className="button secondary" to={url('/runbooks')}>Runbook đã xuất bản</Link><Link className="button secondary" to={url('/guides')}>Kho tri thức</Link></nav>
+ <div className="portal-counts">{[['OPEN','Chờ bắt đầu'],['IN_PROGRESS','Đang xử lý'],['PENDING_USER','Chờ người dùng'],['RESOLVED','Đã giải quyết']].map(([key,label])=><Link key={key} to={url('/tickets')}><span>{label}</span><strong>{data?Number(data.counts?.[key]||0):'—'}</strong><small>Ticket được giao cho bạn</small></Link>)}</div>
+ <div className="portal-columns"><section className="panel"><header><h2>Hồ sơ cần theo dõi</h2><Link to={url('/tickets')}>Tra cứu hồ sơ</Link></header>{!data&&!error?<p role="status">Đang tải công việc…</p>:data?.recent?.length?data.recent.map(ticket=><button className="portal-ticket" key={ticket.id} onClick={()=>onOpenTicket(ticket)}><span><small>#{ticket.ticket_code}</small><strong>{ticket.title}</strong><small>{ticket.status} · {ticket.priority}</small></span><span>Mở hồ sơ →</span></button>):<div className="portal-empty"><h3>Chưa có ticket được giao</h3><p>Mở hàng chờ phù hợp với quyền của bạn để tiếp nhận yêu cầu.</p><Link to={url('/kanban')}>Xem hàng chờ</Link></div>}</section>
+ <section className="panel"><header><h2>Đội hỗ trợ của bạn</h2></header>{!data&&!error?<p role="status">Đang tải đội hỗ trợ…</p>:data?.teams?.length?data.teams.map(team=><article key={team.id} className="portal-update"><strong>{team.name}</strong><p>Trao đổi trong kênh đội theo thành viên hiện tại.</p></article>):<div className="portal-empty"><h3>Chưa có đội hỗ trợ</h3><p>Quản trị viên quản lý thành viên qua cấu hình phân tuyến.</p></div>}<Link className="button secondary" to={url('/chat')}>Mở không gian trao đổi</Link></section></div></div>;
+}

@@ -129,7 +129,7 @@ export default function TicketSubtasksPanel({ ticket, user, preview = false, bus
 
   const isStaff = preview || ['ADMIN', 'IT_AGENT'].includes(user?.role);
   const isResolvedOrClosed = ['RESOLVED', 'CLOSED'].includes(ticket?.status);
-  const canManage = isStaff && !isResolvedOrClosed;
+  const canManage = isStaff && !isResolvedOrClosed && !['PENDING','REJECTED'].includes(ticket?.approval_status);
 
   const totalCount = items.length;
   const completedCount = items.filter(item => item.status === 'RESOLVED').length;

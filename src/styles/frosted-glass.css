@@ -990,10 +990,12 @@
     display: none;
   }
 
+  .workspace.sidebar-expanded .main,
   .main,
   .workspace.sidebar-collapsed .main {
     margin-left: 0;
     width: 100%;
+    transition: none;
   }
 
   .mobile-menu-btn { display: inline-flex; }
@@ -1733,3 +1735,4 @@
     grid-template-columns: 1fr;
   }
 }
+.login-visual-toggle{position:absolute;right:10px;bottom:4px;z-index:3;font-size:11px;padding:7px 10px;border:1px solid var(--border-hairline);border-radius:6px;background:var(--bg-canvas);color:var(--ink-secondary);cursor:pointer}.login-visual-toggle:focus-visible{outline:2px solid var(--accent-indigo);outline-offset:3px}

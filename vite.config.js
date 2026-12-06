@@ -24,7 +24,7 @@ export default defineConfig({
       strict: true,
       // The repository also contains backend data and private backups.
       // Serve only frontend entry points, source, public assets and dependencies.
-      allow: ['index.html', 'src', 'public', 'node_modules'].map(entry => path.resolve(__dirname, entry)),
+      allow: ['index.html', 'src', 'shared', 'public', 'node_modules'].map(entry => path.resolve(__dirname, entry)),
       // A custom deny list replaces Vite defaults: retain them and protect
       // backend/work files even if a frontend module accidentally imports one.
       deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml',

@@ -1,5 +1,18 @@
 # SMART IT HELPDESK — KIẾN TRÚC HỆ THỐNG (SYSTEM ARCHITECTURE)
 
+> Authority 2.0 (03/12/2026): kế thừa kiến trúc, không scaffold lại. Requirements: PROJECT_SPEC.md; source/schema/config status: IMPLEMENTATION_STATUS.md. Sơ đồ lớp không chứng minh feature flags đang bật. Production chỉ sau nghiệm thu và quyền phát hành riêng.
+
+## Mở rộng 2.0 và source hiện hữu
+
+- React/Vite + một Express monolith + một MySQL mỗi môi trường. Toolbox/diagnostics deterministic ưu tiên browser, workers bounded. KB/catalog/runbook/status mở rộng service/repository/schema trong monolith, tận dụng workflow ticket.
+- Session tập trung hiện ở `src/App.jsx`, chưa có AuthProvider riêng. CSRF được lấy/gắn tường minh cho mutation, chưa có interceptor. ThemeProvider + public/theme-init.js + theme.css đồng bộ Light/Dark.
+- ToolboxSessionProvider giữ kết quả đã tổng hợp/ghi chú trong React memory xuyên navigation, key theo identity/role; không localStorage/raw password/media/file. Rời workspace/đăng xuất hoặc reload xóa state. Bản nháp ticket nhận report đã chọn qua router state; lưu nhật ký nội bộ dùng work API hiện có, CSRF/version/scope và UUID retry, không API xử lý trùng.
+- Feature paths thực tế: `src/features/dashboard/`, `tickets/`, `rules/`, `routing/`, `notifications/`, `users/`, `chat/`, `portal/`. Tên file phẳng trong phần cũ bên dưới là nhãn logic lịch sử.
+- Source local có access approval, scoped TEAM_CHANNEL/DIRECT_MESSAGE/TICKET_SUPPORT, ticket work/private entries và public projection. Migration trong source không chứng minh đã chạy; xem status trước mở server.
+- AI hiện có copilotContextService/copilotService → helpdeskKnowledge static + geminiClient/fallback; chưa là KB database động hoặc toàn bộ B11.
+- Routing/workflow flags, applied schema, source và deployed artifact là bốn trạng thái riêng. Workflow pause compensation hiện tại phải được giữ; proposal cũ không tự điều khiển runtime.
+- Authorization phía server; ADMIN không mặc nhiên đọc DM riêng. Session/quota/polling/cache/worker phải bounded; không thêm Redis/vector DB/microservices cho VM 1 GB RAM khi thiếu nhu cầu đo được.
+
 ## 1. Tổng Quan Kiến Trúc (Architecture Overview)
 
 Smart IT Helpdesk được thiết kế theo mô hình **Layered Architecture + Modular Monolith + Repository Pattern + SOLID** trong cấu trúc Monorepo Single-Organization, kết hợp giữa Frontend Single Page Application (React 18 + Vite) và Backend RESTful API (Node.js + Express + Knex), lưu trữ dữ liệu tại MySQL 8.x.
@@ -8,7 +21,7 @@ Smart IT Helpdesk được thiết kế theo mô hình **Layered Architecture + 
 +-----------------------------------------------------------------------------------+
 |                                 CLIENT TIER                                       |
 |  React 18 (Vite) + Tailwind CSS + React Router + Lucide Icons + Recharts          |
-|  - AuthProvider & Session Cookie + CSRF Interceptor                               |
+|  - App session state + HttpOnly Cookie + explicit CSRF mutation                   |
 |  - 3-Role Workspaces (END_USER, IT_AGENT, ADMIN) & Specialty Routing UI           |
 +------------------------------------------+----------------------------------------+
                                            | HTTP / REST API (/api/v1)
@@ -107,3 +120,13 @@ Smart IT Helpdesk được thiết kế theo mô hình **Layered Architecture + 
 ### 3.3 Phân Tuyến Chuyên Môn & Giám Sát SLA (`services/routingService.js` & `services/slaService.js`)
 - **Specialty Routing**: Phân tuyến theo danh mục và từ khóa kỹ thuật về 4 nhóm (`NETWORK`, `APPLICATION_LMS`, `HARDWARE_ONSITE`, `ACCOUNT_ACCESS`), phát hiện xung đột (`REVIEW_REQUIRED`) và tự động giao cho kỹ thuật viên đang bật nhận việc có số ticket mở thấp nhất (`least_open_then_oldest_assignment`).
 - **SLA Monitoring & Email Outbox**: Chụp `response_deadline_at` và `resolution_deadline_at` khi tạo ticket; `slaWorker` quét theo trang và tạo cảnh báo `SLA_BREACH` chống trùng bằng `deduplication_key` kèm bản ghi `email_outbox` trong cùng transaction.
+
+## Mở rộng modular monolith 2.0
+
+- Dynamic Knowledge: immutable revisions và published pointer; draft không thay public snapshot. Retrieval lọc role/audience/category/archive trước khi dùng cache AI.
+- Diagnostics: shared deterministic rule tree giữa browser/server; private immutable session report, attachment có consent và link atomically cùng ticket. Không gửi triệu chứng chỉ để tìm KB theo nhóm.
+- Catalog: dịch vụ cấu hình, biểu mẫu bounded, conditions/team/SLA/approval snapshot trong chính tickets (`ticket_kind=SERVICE_REQUEST`); không hệ xử lý yêu cầu thứ hai. Routing lock trước actor/candidate locks.
+- Runbooks: published revisions riêng với applied execution snapshot, progress/evidence/history nội bộ. Parent ticket lock đồng bộ apply/progress/resolve/reopen; FK/unique/version bảo toàn lịch sử. Template16steps, ticket5executions, history5events/page.
+- Runtime status mutation: ticketController → ticketService → ticketWorkService.applyWorkLifecycle; đây là nơi có work/runbook readiness và reopen verification. `ticketWorkflowService.createTicketWorkflow` hiện là abstraction được dùng trong tests, chưa nối route runtime; không dùng nó để bỏ lifecycle gates.
+
+Module source nằm theo feature tại src/features và server/src/{routes,services,validators,policies}; không thêm process/service/dependency mới. Tiến độ/evidence hiện hành chỉ ở IMPLEMENTATION_STATUS/HANDOFF.
