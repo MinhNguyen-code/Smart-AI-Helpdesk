@@ -57,7 +57,9 @@ test('real React/API/MySQL flow with isolated test sessions for three roles', as
     await reporter.page.getByRole('textbox', { name: 'Mô tả chi tiết *' }).fill('Browser API/MySQL integration fixture');
     await reporter.page.locator('#ticket-attachment').setInputFiles({ name: 'proof.png', mimeType: 'image/png', buffer: image });
     await reporter.page.screenshot({ path: path.join(shots, '02-create-ticket.png') });
-    await reporter.page.getByRole('button', { name: 'Gửi yêu cầu' }).click();
+    await expect(reporter.page.getByRole('heading', { name: 'Gợi ý khắc phục' })).toBeVisible();
+    expect(await db('tickets').where({ title }).first()).toBeUndefined();
+    await reporter.page.getByRole('button', { name: 'Gửi yêu cầu', exact: true }).click();
     await expect(reporter.page.getByRole('heading', { name: 'Bảng Kanban Tương tác' })).toBeVisible();
     await expect(reporter.page.getByRole('button', { name: new RegExp(title) })).toBeVisible();
     const ticket = await db('tickets').where({ title }).first();

@@ -85,6 +85,35 @@ test('Routing HTTP/MySQL acceptance runs only in the isolated GitHub CI service'
       assert.equal(settings.version, baseline.version + 1); assert.equal(settings.units.length, 4);
     });
 
+    await t.test('Offline agents can join a team while old memberships never block saving another team', async () => {
+      const offline = await person('IT_AGENT', 'offline');
+      const former = await person('IT_AGENT', 'former');
+      await db('sessions').whereIn('session_id', sessions.slice(-2)).delete();
+      const accountUnit = settings.units[3];
+      await save(body => { body.units[3].members.push({ user_id: former.id, is_available: true }); });
+      await db('users').where('id', former.id).update({ role: 'END_USER' });
+      const before = await getSettings();
+      assert.equal(before.agents.some(agent => agent.id === former.id), false);
+      assert.ok(before.agents.some(agent => agent.id === offline.id));
+      assert.equal(before.units[3].members.find(member => member.user_id === former.id).full_name, 'CI former');
+
+      const invalid = payload(before);
+      invalid.units[2].members.push({ user_id: former.id, is_available: false });
+      assert.equal((await http(admin, 'put', '/routing/settings', invalid)).status, 400);
+      await save(body => { body.units[2].members.push({ user_id: offline.id, is_available: false }); });
+      const offlineMembership = await db('support_unit_memberships').where({ unit_id: unitIds[2], user_id: offline.id }).first();
+      assert.ok(offlineMembership);
+      assert.equal(Boolean(offlineMembership.is_available), false);
+      assert.ok(await db('support_unit_memberships').where({ unit_id: accountUnit.id, user_id: former.id }).first());
+      const queued = await create({ title: 'LMS synthetic check', description: 'Synthetic membership availability', category_id: categories[2] });
+      assert.equal(queued.owner_unit_id, unitIds[2]);
+      assert.equal(queued.assignee_id, null);
+      assert.equal(queued.routing_status, 'TEAM_QUEUE');
+
+      await save(body => { body.units[3].members = []; });
+      assert.equal(await db('support_unit_memberships').where({ unit_id: accountUnit.id, user_id: former.id }).first(), undefined);
+    });
+
     let first, second;
     await t.test('Creation classifies, balances eligible agents and isolates routing from priority/SLA', async () => {
       first = await create({ impact: 'organization', owner_unit_id: unitIds[1], assignee_id: outsider.id, routing_status: 'ASSIGNED' });

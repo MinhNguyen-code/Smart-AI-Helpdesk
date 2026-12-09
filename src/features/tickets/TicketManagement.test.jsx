@@ -36,9 +36,9 @@ describe('Role-specific ticket information architecture',()=>{
  });
  it('END_USER deep links cannot open operations or enable production preview; completed requests use a logical filter',async()=>{
   session('END_USER');render(<MemoryRouter initialEntries={['/kanban?preview=1&role=ADMIN']}><App/></MemoryRouter>);
-  await screen.findByRole('heading',{name:/Bộ phận IT có thể giúp gì/});
+  await screen.findByRole('heading',{name:'Hỗ trợ sự cố IT'});
   const nav=screen.getByLabelText('Điều hướng chính');expect(within(nav).queryByRole('link',{name:'Kanban',exact:true})).toBeNull();expect(within(nav).queryByText('Người dùng')).toBeNull();
-  fireEvent.click(screen.getByRole('link',{name:'Đã giải quyết 3 Yêu cầu của bạn'}));
+  fireEvent.click(await screen.findByRole('link',{name:'Đã xong 3 Yêu cầu của bạn'}));
   await screen.findByRole('heading',{name:'Yêu cầu của tôi'});
   await waitFor(()=>expect(apiClient.mock.calls.some(([url])=>url.startsWith('/tickets?')&&url.includes('completed=true'))).toBe(true));
   expect(screen.queryByRole('table')).toBeNull();expect(screen.queryByRole('link',{name:'Xuất CSV'})).toBeNull();

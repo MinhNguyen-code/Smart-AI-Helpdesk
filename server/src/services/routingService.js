@@ -36,6 +36,7 @@ import {
   listCategoryUnitRoutesWithStatus,
   listUnitCandidatesForUpdate,
   listUnitMemberships,
+  listNamedUnitMemberships,
   pluckUnitRecipientAgentIds,
   updateMemberLastAssignedAt,
   updateRoutingSettings,
@@ -53,7 +54,6 @@ import {
   updateTicketById,
 } from '../repositories/ticketRepository.js';
 import {
-  findActiveItAgentById,
   findActiveUserById,
   findActiveUserForShare,
   findUserFullNameById,
@@ -302,7 +302,7 @@ export async function getRoutingSettingsSnapshot(user, database = db) {
         currentSettings,
         ...(await Promise.all([
           listAllSupportUnits(trx),
-          listUnitMemberships(trx),
+          listNamedUnitMemberships(trx),
           listCategoryUnitRoutes(trx),
           listActiveItAgents(['id', 'full_name', 'email'], 'id', trx),
           listActiveCategories(trx),
@@ -313,6 +313,7 @@ export async function getRoutingSettingsSnapshot(user, database = db) {
     { isolationLevel: 'repeatable read' }
   );
   const byId = new Map(units.map(unit => [unit.id, unit.code]));
+  const eligibleAgentIds = new Set(agents.map(agent => agent.id));
   return {
     ...settings,
     auto_assign: Boolean(settings.auto_assign),
@@ -321,7 +322,11 @@ export async function getRoutingSettingsSnapshot(user, database = db) {
       is_active: Boolean(unit.is_active),
       members: members
         .filter(member => member.unit_id === unit.id)
-        .map(member => ({ user_id: member.user_id, is_available: Boolean(member.is_available) })),
+        .map(member => ({
+          user_id: member.user_id,
+          is_available: Boolean(member.is_available),
+          ...(eligibleAgentIds.has(member.user_id) ? {} : { full_name: member.full_name }),
+        })),
     })),
     routes: routes.map(route => ({
       category_id: route.category_id,
@@ -347,6 +352,15 @@ export async function saveRoutingSettingsConfiguration(user, body, database = db
     if (existing.some(unit => !body.units.some(row => row.code === unit.code))) {
       throw routingError(400, 'UNIT_REQUIRED', 'Giữ nhóm cũ và tạm ngừng thay vì xóa khỏi cấu hình.');
     }
+    const existingMembers = new Map((await listUnitMemberships(trx)).map(member => [
+      `${member.unit_id}:${member.user_id}`, Boolean(member.is_available),
+    ]));
+    const eligibleAgentIds = new Set();
+    const requestedAgentIds = [...new Set(body.units.flatMap(row => row.members.map(member => member.user_id)))];
+    for (const id of requestedAgentIds.sort((a, b) => a - b)) {
+      // Account approval and current role qualify an agent; browser sessions do not.
+      if (await findActiveUserForShare(id, { role: 'IT_AGENT' }, trx)) eligibleAgentIds.add(id);
+    }
     for (const row of body.units) {
       const old = existing.find(unit => unit.code === row.code);
       if (old) {
@@ -367,8 +381,9 @@ export async function saveRoutingSettingsConfiguration(user, body, database = db
         }
       }
       for (const member of row.members) {
-        if (!(await findActiveItAgentById(member.user_id, trx))) {
-          throw routingError(400, 'INVALID_AGENT', 'Chỉ thêm kỹ thuật viên đang hoạt động.');
+        const unchanged = old && existingMembers.get(`${old.id}:${member.user_id}`) === member.is_available;
+        if (!eligibleAgentIds.has(member.user_id) && !unchanged) {
+          throw routingError(400, 'INVALID_AGENT', 'Chỉ thêm tài khoản IT_AGENT đang được phép hoạt động. Kỹ thuật viên có thể đang offline.');
         }
       }
       await upsertSupportUnit(row, trx);
@@ -376,7 +391,7 @@ export async function saveRoutingSettingsConfiguration(user, body, database = db
       const ids = row.members.map(member => member.user_id);
       await deleteRemovedUnitMemberships(unit.id, ids, trx);
       for (const member of row.members) {
-        await upsertUnitMembership(unit.id, member, trx);
+        if (eligibleAgentIds.has(member.user_id)) await upsertUnitMembership(unit.id, member, trx);
       }
     }
     const units = await listAllSupportUnits(trx);
@@ -415,7 +430,7 @@ export async function saveRoutingSettingsConfiguration(user, body, database = db
           units: body.units.map(row => ({
             code: row.code,
             is_active: row.is_active,
-            members: row.members,
+            members: row.members.map(({ user_id, is_available }) => ({ user_id, is_available })),
           })),
           routes: body.routes,
           max_open_per_agent: body.max_open_per_agent,

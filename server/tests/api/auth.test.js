@@ -19,4 +19,24 @@ test('Authentication rejects requests without a verified session', async t => {
     assert.equal(response.body.error.code, 'LOGIN_REJECTED');
     assert.equal(response.headers['set-cookie'], undefined);
   });
+
+  await t.test('data reads, session reads and Google OAuth use separate quotas', async () => {
+    const client = request(app);
+    async function remaining(path) {
+      const res = await client.get(path);
+      assert.equal(res.status, 401);
+      assert.match(res.headers['ratelimit-remaining'], /^\d+$/);
+      return Number(res.headers['ratelimit-remaining']);
+    }
+
+    const tickets = '/api/v1/tickets';
+    const session = '/api/v1/auth/me';
+    const oauth = '/api/v1/auth/google/callback?code=invalid&state=invalid';
+    const quota = await remaining(tickets);
+    const sessionQuota = await remaining(session);
+    const oauthQuota = await remaining(oauth);
+    assert.equal(await remaining(tickets), quota - 1);
+    assert.equal(await remaining(session), sessionQuota - 1);
+    assert.equal(await remaining(oauth), oauthQuota - 1);
+  });
 });

@@ -1,5 +1,7 @@
+import '@testing-library/jest-dom/vitest';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import RealDashboard from './RealDashboard';
 import { apiClient } from '../../api/client';
 
@@ -10,12 +12,29 @@ const report=patch=>({summary:{total:0,mttaSeconds:null,mttrSeconds:null,slaEval
 describe('RealDashboard', () => {
   it('renders SQL API totals and explicit empty averages, not preview metrics', async () => {
     apiClient.mockResolvedValue(report());
-    render(<RealDashboard />);
+    render(<MemoryRouter><RealDashboard /></MemoryRouter>);
     await waitFor(() => expect(within(screen.getByText('Tổng số Ticket').closest('section')).getByText('0')).toBeTruthy());
     expect(screen.getAllByText('Chưa có dữ liệu').length).toBeGreaterThan(0);
     expect(screen.queryByText('95%')).toBeNull();
     expect(apiClient).toHaveBeenCalledTimes(1);
     expect(apiClient.mock.calls[0][0]).toMatch(/^\/analytics\/report\?/);
+  });
+
+  it('keeps the loaded period on a rejected custom range and only fetches when applied', async () => {
+    apiClient.mockResolvedValueOnce(report()).mockRejectedValueOnce(Object.assign(new Error('Chờ trước khi thử lại'), {status:429}));
+    render(<MemoryRouter><RealDashboard /></MemoryRouter>);
+    const exportButton = await screen.findByRole('button', {name:'Xuất báo cáo CSV'});
+    await waitFor(() => expect(exportButton).not.toBeDisabled());
+    const period = document.querySelector('.report-toolbar > span').textContent;
+    const priorCalls = apiClient.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', {name:'Tùy chỉnh'}));
+    fireEvent.change(screen.getByLabelText('Từ ngày'), {target:{value:'2025-01-01'}});
+    expect(apiClient.mock.calls).toHaveLength(priorCalls);
+    fireEvent.click(screen.getByRole('button', {name:'Áp dụng'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Đang hiển thị kỳ đã tải');
+    expect(document.querySelector('.report-toolbar > span')).toHaveTextContent(period);
+    expect(exportButton).toBeDisabled();
+    expect(screen.getByRole('heading', {name:'Phân tích báo cáo và phòng ngừa sự cố'})).toBeVisible();
   });
 
   it('renders outage hotspot warning banner when /analytics/hotspots detects a cluster', async () => {
@@ -42,7 +61,7 @@ describe('RealDashboard', () => {
       }
       return Promise.resolve([]);
     });
-    render(<RealDashboard />);
+    render(<MemoryRouter><RealDashboard /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText(/Cảnh báo nguy cơ sự cố diện rộng/)).toBeTruthy());
     expect(screen.getByText(/IT Mạng \(NETWORK\)/)).toBeTruthy();
     expect(screen.getByText(/4 ticket · 3 người báo/)).toBeTruthy();

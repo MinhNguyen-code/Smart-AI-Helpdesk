@@ -70,13 +70,18 @@ export async function listConversations(user, database = db) {
     .select(database.raw('(SELECT MAX(m.id) FROM conversation_messages m WHERE m.conversation_id=c.id) AS last_message_id'))
     .orderBy('c.updated_at','desc').orderBy('c.id','desc').limit(60);
   const suggestionsQuery = database('tickets as t').leftJoin('conversations as c','c.ticket_id','t.id')
-    .leftJoin('users as a','a.id','t.assignee_id').whereNull('c.id').where(q => { q.where('t.reporter_id',user.id); if(staff(user)) q.orWhere('t.assignee_id',user.id); })
-    .select('t.id','t.ticket_code','t.title','t.status','t.assignee_id','a.full_name as assignee_name').orderBy('t.updated_at','desc').limit(30);
+    .leftJoin('users as a','a.id','t.assignee_id').leftJoin('users as r','r.id','t.reporter_id')
+    .whereNull('c.id').where(q => { q.where('t.reporter_id',user.id); if(staff(user)) q.orWhere('t.assignee_id',user.id); })
+    .select('t.id','t.ticket_code','t.title','t.status','t.assignee_id','t.reporter_id','a.full_name as assignee_name','r.full_name as reporter_name').orderBy('t.updated_at','desc').limit(30);
   const [tickets, teams] = await Promise.all([suggestionsQuery, staff(user) ? database('support_unit_memberships as member').join('support_units as u','u.id','member.unit_id')
     .leftJoin('conversations as c','c.unit_id','u.id').where({ 'member.user_id':user.id }).whereNull('c.id').select('u.id','u.name').limit(60) : []]);
   return { items: items.map(row => present(row,user)),
-    suggested: [...tickets.map(t => ({ key:`ticket:${t.id}`, kind:'TICKET_SUPPORT', name:`${t.ticket_code} · ${displayName(t.assignee_name,'Chờ kỹ thuật viên')}`, ticket_id:t.id, ticket_code:t.ticket_code, ticket_title:redactSensitiveText(t.title), ticket_status:t.status,
-      role:'IT_AGENT', can_send:false, unread:0, open:{ kind:'TICKET_SUPPORT',ticket_id:t.id } })),
+    suggested: [...tickets.map(t => {
+      const reporter=t.reporter_id===user.id;
+      const participant=reporter?displayName(t.assignee_name,'Chờ kỹ thuật viên'):displayName(t.reporter_name,'Người gửi');
+      return { key:`ticket:${t.id}`, kind:'TICKET_SUPPORT', name:`${t.ticket_code} · ${participant}`, ticket_id:t.id, ticket_code:t.ticket_code, ticket_title:redactSensitiveText(t.title), ticket_status:t.status,
+        role:reporter?'IT_AGENT':'END_USER', can_send:false, unread:0, open:{ kind:'TICKET_SUPPORT',ticket_id:t.id } };
+    }),
       ...teams.map(team => ({ key:`team:${team.id}`,kind:'TEAM_CHANNEL',name:team.name,role:'CHANNEL',unread:0,open:{kind:'TEAM_CHANNEL',unit_id:team.id} }))] };
 }
 export async function conversationDetail(user, id, database = db) {

@@ -54,6 +54,26 @@ it('keeps an unsaved admin draft on a version conflict and requires reload befor
   expect(screen.getByRole('button', { name: 'Tải lại cấu hình' })).toBeEnabled();
 });
 
+it('groups an offline agent independently of availability and exposes old memberships for removal', async () => {
+  const settings = initial();
+  settings.units = [{ code: 'NETWORK', name: 'IT Mạng', is_active: true,
+    members: [{ user_id: 21, full_name: 'Thành viên đã đổi vai trò', is_available: true }] }];
+  apiClient.mockImplementation(async endpoint => endpoint === '/routing/capabilities' ? { enabled: true } : settings);
+  const mutate = vi.fn().mockResolvedValue({ saved: true });
+  render(<RoutingPage mutate={mutate} />);
+  const offlineAgent = await screen.findByLabelText('IT Mạng: Kỹ thuật mạng');
+  expect(screen.getByText(/kể cả khi họ offline/)).toBeVisible();
+  fireEvent.click(offlineAgent);
+  fireEvent.click(screen.getByLabelText('Nhận việc IT Mạng: Kỹ thuật mạng'));
+  expect(offlineAgent).toBeChecked();
+  expect(screen.getByText(/tài khoản không còn đủ điều kiện nhận ticket/)).toBeVisible();
+  fireEvent.click(screen.getByLabelText('Giữ Thành viên đã đổi vai trò trong IT Mạng'));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình phân tuyến' }));
+  await waitFor(() => expect(mutate).toHaveBeenCalledWith('/routing/settings', 'PUT', expect.objectContaining({
+    units: [{ code: 'NETWORK', name: 'IT Mạng', is_active: true, members: [{ user_id: 20, is_available: false }] }],
+  })));
+});
+
 it('does not offer configuration writes before feature activation', async () => {
   apiClient.mockResolvedValue({ enabled: false }); const mutate = vi.fn();
   render(<RoutingPage mutate={mutate} />);

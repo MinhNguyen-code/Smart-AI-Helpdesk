@@ -18,28 +18,51 @@ const previewMessages={1:[{id:11,sender_id:2,sender_name:'Kỹ thuật viên Lan
 const time=value=>new Date(value).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
 const day=value=>new Date(value).toLocaleDateString('vi-VN');
 function Avatar({name,channel}){return <span className={`messenger-avatar ${channel?'is-channel':''}`} aria-hidden="true">{channel?<Hash size={18}/>:displayName(name).split(/\s+/).slice(-2).map(part=>part[0]).join('').toUpperCase()}</span>;}
-export default function InternalChatPage({user:suppliedUser,preview=false,mutate,onOpenTicket}){
+export default function InternalChatPage({user:suppliedUser,preview=false,query='',mutate,onOpenTicket}){
  const user=suppliedUser||(preview?{id:1,role:'ADMIN',full_name:'Quản trị viên mẫu'}:null);
  const staff=['ADMIN','IT_AGENT'].includes(user?.role);
  const [rooms,setRooms]=useState(()=>preview?previewRooms.filter(room=>staff||room.kind==='TICKET_SUPPORT'):[]);
  const [colleagues,setColleagues]=useState([]);const [active,setActive]=useState(null);const [messages,setMessages]=useState([]);
  const [drafts,setDrafts]=useState({});const [search,setSearch]=useState('');const [error,setError]=useState('');const [sendError,setSendError]=useState('');
+ const [openError,setOpenError]=useState(''),[openAttempt,setOpenAttempt]=useState(0),[opening,setOpening]=useState(false);
  const [loading,setLoading]=useState(!preview);const [loadingMessages,setLoadingMessages]=useState(false);const [sending,setSending]=useState(false);
  const [mobileThread,setMobileThread]=useState(false);const [older,setOlder]=useState(false);const [loadingOlder,setLoadingOlder]=useState(false);
  const [newMessages,setNewMessages]=useState(false);const [showMembers,setShowMembers]=useState(false);
  const {theme}=useTheme();
- const thread=useRef(null),nearBottom=useRef(true),composing=useRef(false),activeId=useRef(null),messageRef=useRef([]),retryKeys=useRef({}),readCursors=useRef({}),prependHeight=useRef(null),previewStore=useRef({...previewMessages}),refreshSidebar=useRef(()=>{}),refreshThread=useRef(()=>{}),openRoute=useRef('');
+ const thread=useRef(null),nearBottom=useRef(true),composing=useRef(false),activeId=useRef(null),messageRef=useRef([]),retryKeys=useRef({}),readCursors=useRef({}),prependHeight=useRef(null),previewStore=useRef({...previewMessages}),refreshSidebar=useRef(()=>{}),refreshThread=useRef(()=>{}),selection=useRef(0);
  activeId.current=active?.id;messageRef.current=messages;
- const routeSearch=window.location.search;
  const selectRoom=useCallback(async room=>{
-   setError('');setSendError('');setShowMembers(false);
+   const attempt=++selection.current;
+   setOpenError('');setSendError('');setShowMembers(false);setOpening(true);
    try{
     const selected=room.open?(preview?{...room,id:Date.now(),key:`conversation:${Date.now()}`,can_send:true}:await mutate('/chat/conversations','POST',room.open)):room;
+    if(attempt!==selection.current)return;
     setActive(selected);activeId.current=selected.id;setMessages(preview?previewStore.current[selected.id]||[]:[]);messageRef.current=[];
     setMobileThread(true);setOlder(false);nearBottom.current=true;setNewMessages(false);setLoadingMessages(!preview);
     setRooms(list=>list.some(item=>item.id===selected.id)?list:[selected,...list.filter(item=>item.key!==room.key)]);
-   }catch(failure){setError(failure.message);}
+   }catch(failure){if(attempt===selection.current)setOpenError(failure.message);}
+   finally{if(attempt===selection.current)setOpening(false);}
  },[mutate,preview]);
+ useEffect(()=>{
+   const params=new URLSearchParams(query),ticket=params.get('ticket'),target=params.get('conversation');
+   if(!/^\d+$/.test(ticket||'')&&!/^\d+$/.test(target||''))return;
+   const attempt=++selection.current;
+   // Wait until effect replay has settled before writing a ticket conversation.
+   queueMicrotask(async()=>{
+    if(attempt!==selection.current)return;
+    if(preview){const sample=previewRooms.find(room=>ticket?room.ticket_id===Number(ticket):room.id===Number(target));if(sample)selectRoom(sample);return;}
+    if(/^\d+$/.test(ticket||'')){
+      selectRoom({key:`ticket:${ticket}`,open:{kind:'TICKET_SUPPORT',ticket_id:Number(ticket)}});
+      return;
+    }
+    setOpenError('');setOpening(true);
+    try{
+      const room=await apiClient(`/chat/conversations/${target}`);
+      if(attempt===selection.current)selectRoom(room);
+    }catch(failure){if(attempt===selection.current){setOpenError(failure.message);setOpening(false);}}
+   });
+   return()=>{++selection.current;};
+ },[query,preview,selectRoom,openAttempt]);
  useEffect(()=>{
    if(preview){setRooms(previewRooms.filter(room=>staff||room.kind==='TICKET_SUPPORT'));setLoading(false);return;}
    let stopped=false,timer,controller;let failures=0;
@@ -48,14 +71,8 @@ export default function InternalChatPage({user:suppliedUser,preview=false,mutate
     if(document.visibilityState==='hidden'){timer=setTimeout(refresh,15000);return;}
     controller?.abort();controller=new AbortController();
     try{
-     const [data,people]=await Promise.all([apiClient('/chat/conversations',{signal:controller.signal}),staff?apiClient('/chat/colleagues',{signal:controller.signal}):[]]);
+     const [data,people]=await Promise.all([apiClient('/chat/conversations',{signal:controller.signal}),staff?apiClient('/chat/colleagues',{signal:controller.signal}).catch(()=>[]):[]]);
      if(stopped)return;const list=[...data.items,...data.suggested];setRooms(list);setColleagues(people);setError('');failures=0;
-     const params=new URLSearchParams(routeSearch);const target=params.get('conversation'),ticket=params.get('ticket');
-     const routeKey=target?`c:${target}`:ticket?`t:${ticket}`:'';
-     if(routeKey&&openRoute.current!==routeKey){openRoute.current=routeKey;
-       if(target)await selectRoom(await apiClient(`/chat/conversations/${encodeURIComponent(target)}`));
-       else await selectRoom(list.find(item=>Number(item.ticket_id)===Number(ticket))||{open:{kind:'TICKET_SUPPORT',ticket_id:Number(ticket)}});
-     }
     }catch(failure){if(!stopped&&failure.name!=='AbortError'){setError(failure.message);failures++;if([401,403,404].includes(failure.status)){setMessages([]);setActive(previous=>previous?{...previous,can_send:false}:previous);}}}
     finally{if(!stopped){setLoading(false);timer=setTimeout(refresh,Math.min(60000,15000*2**failures));}}
    }
@@ -63,7 +80,7 @@ export default function InternalChatPage({user:suppliedUser,preview=false,mutate
    const visibility=()=>{if(document.visibilityState==='hidden'){controller?.abort();clearTimeout(timer);}else refresh();};
    document.addEventListener('visibilitychange',visibility);
    return()=>{stopped=true;clearTimeout(timer);controller?.abort();document.removeEventListener('visibilitychange',visibility);};
- },[preview,user?.id,staff,routeSearch,selectRoom]);
+ },[preview,user?.id,staff]);
  useEffect(()=>{
    if(!active?.id||preview)return;
    let stopped=false,timer,controller;let failures=0;const id=active.id;
@@ -109,6 +126,8 @@ export default function InternalChatPage({user:suppliedUser,preview=false,mutate
  const matches=staff&&term?colleagues.filter(person=>displayName(person.full_name).toLocaleLowerCase('vi').includes(term)):[];
  return <section className={`messenger-page ${mobileThread?'is-thread-open':''}`} data-chat-theme={theme} aria-label={staff?'Không gian trao đổi':'Trao đổi với IT'}>
   <header className="messenger-page-heading"><div><small>{staff?'KHÔNG GIAN PHỐI HỢP':'CỔNG HỖ TRỢ IT'}</small><h1>{staff?'Trao đổi nội bộ':'Trao đổi với IT'}</h1><p>{staff?'Kênh đội, đồng nghiệp và hỗ trợ theo từng ticket.':'Trao đổi riêng với kỹ thuật viên phụ trách yêu cầu của bạn.'}</p></div></header>
+  {opening&&<p role="status">Đang mở hội thoại…</p>}
+  {openError&&<div className="messenger-connection" role="alert"><span>Chưa mở được hội thoại. {openError}</span>{query&&<button type="button" onClick={()=>setOpenAttempt(value=>value+1)}>Thử mở lại hội thoại</button>}</div>}
   <div className="messenger-workspace"><aside className="messenger-sidebar" aria-label="Danh sách hội thoại"><div className="messenger-sidebar-heading"><strong>{staff?'Hội thoại':'Yêu cầu hỗ trợ'}</strong><span>{rooms.length}</span></div><label className="messenger-search"><Search size={16}/><input aria-label="Tìm hội thoại hoặc thành viên" placeholder={staff?'Tìm tên, đội hoặc ticket…':'Tìm yêu cầu của bạn…'} value={search} onChange={event=>setSearch(event.target.value)}/></label>
    <div className="messenger-room-list" role="tablist" aria-label="Chọn hội thoại" aria-orientation="vertical" onKeyDown={listKeys}>
     {loading&&<p role="status" className="messenger-list-empty">Đang tải hội thoại…</p>}

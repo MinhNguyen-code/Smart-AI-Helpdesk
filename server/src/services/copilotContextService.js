@@ -37,7 +37,7 @@ export async function loadCopilotContext(sessionUser, input={}, database=db) {
   }
   await addProjectContext(context,user,input,database);
   if (user.role === 'ADMIN' && metricIntent(prompt)) {
-    const range = resolveDateRange();
+    const range = resolveDateRange({ startDate:input.report_start, endDate:input.report_end });
     const [summary, daily, categories,serviceSignals] = await Promise.all([getAnalyticsSummary(range, database), getAnalyticsDaily(range, database), getAnalyticsCategories(range, database),getAnalyticsServiceSignals(user,range,database)]);
     context.analytics = { range, summary, serviceMetrics:assembleServiceAnalytics(summary,serviceSignals), daily:daily.slice(-14), categories: categories.slice(0,5).map(item => ({ ...item, name: safe(item.name, 80) })),provenance:'Actual UTC ticket cohort; daily last14/categories first5; recurrence is a grouped reporting signal, not a shared-cause finding.' };
     context.sources.push(contextSource('ANALYTICS','current','Số liệu Helpdesk thực tế','/dashboard'));

@@ -1,3 +1,13 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+.app-recovery {
+  margin: 3rem auto;
+  max-width: 32rem;
+  padding: 1.25rem;
+  text-align: center;
+}
+
+.app-recovery a {
+  text-decoration: underline;
+}

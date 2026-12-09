@@ -124,10 +124,14 @@ export function createDatabaseConfig(environment, purpose = 'runtime') {
               if (identityError) return done(identityError, client);
               try {
                 assertIdentity(environment, purpose, rows[0]);
-                done(null, client);
               } catch (failure) {
-                done(failure, client);
+                return done(failure, client);
               }
+              if (environment === 'production' && purpose === 'migration') {
+                // Bound metadata-lock waits without changing application sessions.
+                return client.query('SET SESSION lock_wait_timeout = 10', lockError => done(lockError, client));
+              }
+              return done(null, client);
             }
           );
         });

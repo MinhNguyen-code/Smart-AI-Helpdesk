@@ -8,12 +8,20 @@ const context=()=>({actor_role:'IT_AGENT',knowledge:[],sources:[{kind:'SERVICE_S
 test('context validator requires explicit typed choices and ticket scope',()=>{
   for(const body of [null,[],{prompt:'ticket',include_work:'true'},{prompt:'ticket',include_assets:true},{prompt:'ticket',diagnostic_session_id:'../x'},{prompt:'ticket',sql:'SELECT 1'}])assert.throws(()=>validateCopilotAskInput(body),{statusCode:400});
   assert.deepEqual(validateCopilotAskInput({prompt:' ticket ',ticket_id:3,use_ai:false,include_assets:true}),{prompt:'ticket',ticket_id:3,use_ai:false,include_assets:true});
+  const period = {report_start:'2026-12-01',report_end:'2026-12-07'};
+  assert.deepEqual(validateCopilotAskInput({prompt:'Báo cáo SLA',...period}),{prompt:'Báo cáo SLA',...period});
+  assert.throws(()=>validateCopilotAskInput({prompt:'Báo cáo',...period,ticket_id:3}),{statusCode:400});
+  assert.throws(()=>validateCopilotAskInput({prompt:'Báo cáo',...period,report_end:'2026-11-30'}),{statusCode:400});
   assert.equal(copilotTopic('Không đăng nhập được LMS'),'ACCESS');assert.equal(copilotTopic('máy in không hoạt động'),'PERIPHERAL');
   assert.equal(knowledgeMatchesTopic({title:'Máy in và thiết bị',body:'Kiểm tra nguồn và cáp'},'Tóm tắt ticket Wi-Fi, dữ kiện và bước kiểm tra'),false);
   assert.equal(knowledgeMatchesTopic({title:'Wi-Fi đang lỗi',body:'Đối chiếu VPN'},'Máy tính không kết nối được Wi-Fi'),true);
 });
 test('admin analytics intent recognizes team workload in English and Vietnamese',()=>{
   for(const prompt of ['Show team workload','workload by team','team capacity','Tải của đội đang phân bổ thế nào?','Tải của các đội','Tải của từng đội','Tải theo từng đội','Phân bổ tải theo đội'])assert.equal(metricIntent(prompt),true,prompt);
+});
+test('only the admin can request analysis for a report period', async()=>{
+  const input=validateCopilotAskInput({prompt:'Báo cáo SLA',report_start:'2026-12-01',report_end:'2026-12-07',use_ai:true});
+  await assert.rejects(askGroundedCopilot(actor,input,{triageSimulator:async()=>assert.fail('Must deny before fetching context')}),{statusCode:403});
 });
 test('provider projections omit serial, identity, note, device code and location',()=>{
   const row=assetContextProjection({id:3,asset_version:1,shared_by_name:'PRIVATE PERSON',snapshot:{asset_code:'PRIVATE CODE',serial_number:'PRIVATE SERIAL',owner_id:2,specifications:{memory:'8 GB',note:'PRIVATE NOTE',cpu:'CPU'}}});

@@ -59,12 +59,20 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 // Monitoring probes must reflect service health even when an API client is rate-limited.
 app.use('/api/v1', systemRoutes);
 
-// Global rate limiting
+const isRead = req => ['GET', 'HEAD'].includes(req.method);
+const getApiPath = req => req.path.toLowerCase().replace(/\/+$/, '');
+const sessionReadPaths = new Set(['/v1/auth/me', '/v1/auth/csrf']);
+const oauthPaths = new Set(['/v1/auth/google', '/v1/auth/google/callback']);
+const isSessionRead = req => isRead(req) && sessionReadPaths.has(getApiPath(req));
+const requestIdentity = req => req.session?.user?.id ? `user:${req.session.user.id}` : req.ip;
+const readMax = req => config.isProduction ? (req.session?.user?.id ? 2400 : 200) : 4000;
+
+// Exhausting the data quota must not prevent checking a session or opening Google sign-in.
 const apiLimiter = rateLimit({
-  skip: req => !['GET', 'HEAD'].includes(req.method),
-  keyGenerator: req => req.session?.user?.id ? `user:${req.session.user.id}` : req.ip,
+  skip: req => !isRead(req) || isSessionRead(req) || oauthPaths.has(getApiPath(req)),
+  keyGenerator: requestIdentity,
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: req => config.isProduction ? (req.session?.user?.id ? 2400 : 200) : 4000,
+  max: readMax,
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -74,6 +82,16 @@ const apiLimiter = rateLimit({
       statusCode: 429,
     },
   },
+});
+
+const sessionReadLimiter = rateLimit({
+  skip: req => !isSessionRead(req),
+  keyGenerator: requestIdentity,
+  windowMs: 15 * 60 * 1000,
+  max: readMax,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { message: 'Đã đạt giới hạn kiểm tra phiên. Vui lòng thử lại sau.', code: 'SESSION_RATE_LIMIT_EXCEEDED', statusCode: 429 } },
 });
 
 const writeLimiter = rateLimit({
@@ -127,6 +145,7 @@ app.use(
 );
 
 // Mount API routes
+app.use('/api/', sessionReadLimiter);
 app.use('/api/', apiLimiter);
 app.use('/api/', writeLimiter);
 app.use('/api/v1/tickets', (req, res, next) => req.method === 'POST' && /\/attachments\/?$/.test(req.path)

@@ -25,7 +25,7 @@ it.each([429, 503])('offers session recovery instead of a false logout after HTT
   expect(screen.queryByRole('link', { name: /Tiếp tục với Google/ })).toBeNull();
   expect(sessionRequests).toBe(1);
   fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra lại phiên đăng nhập' }));
-  await waitFor(() => expect(screen.getByRole('heading', { name: /Bộ phận IT có thể giúp gì/ })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Hỗ trợ sự cố IT' })).toBeTruthy());
   expect(screen.queryByRole('heading',{name:'Bảng Kanban Tương tác'})).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
   expect(sessionRequests).toBe(2);

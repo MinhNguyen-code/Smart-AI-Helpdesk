@@ -56,6 +56,8 @@ export default function RoutingPage({ preview, mutate }) {
     finally { setBusy(false); }
   }
 
+  const eligibleAgentIds = new Set(draft?.agents.map(agent => agent.id));
+
   return <>
     <header className="page-header"><div><small>QUẢN TRỊ HỆ THỐNG</small><h1>Phân tuyến & đội hỗ trợ</h1>
       <p>Giao đúng chuyên môn, cân bằng số ticket đang mở giữa người đang nhận việc.</p></div></header>
@@ -74,12 +76,12 @@ export default function RoutingPage({ preview, mutate }) {
               <label className="check-label"><input type="checkbox" checked={draft.auto_assign} onChange={event => setDraft({ ...draft, auto_assign: event.target.checked })} />Tự giao cho người ít ticket mở nhất</label>
               <label>Giới hạn ticket mở mỗi người<input type="number" min="1" max="100" required value={draft.max_open_per_agent} onChange={event => setDraft({ ...draft, max_open_per_agent: event.target.value })} /></label>
             </div>
-            <p className="muted">Chỉ chọn người thuộc đúng nhóm, đang hoạt động và đang nhận việc. Bằng số ticket thì ưu tiên người lâu chưa được giao. Đủ tải hoặc chưa có người phù hợp: chờ nhóm nhận.</p>
+            <p className="muted">Tự giao cho kỹ thuật viên thuộc nhóm, đang nhận việc và còn sức chứa. Trạng thái đăng nhập không ảnh hưởng đến việc giao. Nếu bằng số ticket, ưu tiên người lâu chưa được giao. Khi không có người phù hợp, ticket chờ nhóm nhận.</p>
             {!draft.units.length && <button className="button secondary" type="button" onClick={() => setDraft(defaultRoutingDraft(draft))}>Tạo bản nháp 4 nhóm ban đầu</button>}
           </section>
           <section className="panel">
-            <h2>2. Nhóm và thành viên</h2><p className="muted">Chọn thành viên thực tế cho từng nhóm. “Tạm ngừng nhận” chỉ dừng giao việc mới; ticket đang phụ trách vẫn giữ nguyên.</p>
-            {!draft.agents.length && <p>Chưa có kỹ thuật viên đang hoạt động. Thêm tài khoản IT_AGENT tại trang Người dùng.</p>}
+            <h2>2. Nhóm và thành viên</h2><p className="muted">Bạn có thể thêm kỹ thuật viên vào nhóm kể cả khi họ offline. Bỏ chọn “Đang nhận việc” để ngừng giao việc mới; kỹ thuật viên vẫn ở trong nhóm và giữ ticket đang phụ trách.</p>
+            {!draft.agents.length && <p>Chưa có tài khoản IT_AGENT được phép hoạt động. Kiểm tra vai trò và trạng thái tài khoản tại trang Người dùng.</p>}
             <div className="routing-units">{draft.units.map(unit => <fieldset className="routing-unit" key={unit.code}>
               <legend>{unit.code}</legend>
               <label>Tên nhóm {unit.code}<input required maxLength={120} value={unit.name} onChange={event => unitChange(unit.code, { name: event.target.value })} /></label>
@@ -88,10 +90,19 @@ export default function RoutingPage({ preview, mutate }) {
                 const member = unit.members.find(row => row.user_id === agent.id);
                 return <div className="routing-member" key={agent.id}>
                   <label className="check-label"><input type="checkbox" checked={Boolean(member)} aria-label={`${unit.name}: ${agent.full_name}`} onChange={event => toggleMember(unit, agent, event.target.checked)} />
-                    <span><strong>{agent.full_name}</strong><small>{agent.email} · {agent.open_count} ticket mở</small></span></label>
+                    <span><strong>{agent.full_name}</strong><small>{agent.open_count} ticket mở</small></span></label>
                   {member && <label className="check-label"><input type="checkbox" checked={member.is_available} aria-label={`Nhận việc ${unit.name}: ${agent.full_name}`} onChange={event => unitChange(unit.code, { members: unit.members.map(row => row.user_id === agent.id ? { ...row, is_available: event.target.checked } : row) })} />Đang nhận việc</label>}
                 </div>;
-              })}</div>
+              })}{unit.members.filter(member => !eligibleAgentIds.has(member.user_id)).map(member => (
+                <div className="routing-member" key={member.user_id}>
+                  <label className="check-label"><input type="checkbox" checked
+                    aria-label={`Giữ ${member.full_name || `tài khoản #${member.user_id}`} trong ${unit.name}`}
+                    onChange={() => toggleMember(unit, { id: member.user_id }, false)} />
+                    <span><strong>{member.full_name || `Tài khoản #${member.user_id}`}</strong>
+                      <small>Thành viên cũ: tài khoản không còn đủ điều kiện nhận ticket. Bỏ chọn để xóa khỏi nhóm khi lưu.</small></span>
+                  </label>
+                </div>
+              ))}</div>
             </fieldset>)}</div>
             <div className="routing-add"><label>Mã nhóm mới<input value={newCode} maxLength={32} pattern="[A-Z][A-Z0-9_]{1,31}" onChange={event => setNewCode(event.target.value.toUpperCase())} placeholder="VD: IT_SECURITY" /></label>
               <label>Tên nhóm mới<input value={newName} maxLength={120} onChange={event => setNewName(event.target.value)} /></label>

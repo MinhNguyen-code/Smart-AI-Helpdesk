@@ -1,15 +1,24 @@
-import { useEffect, useState } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowUpRight, BarChart3, CheckCircle2, Clock3, Download, Info, ShieldAlert, Ticket } from 'lucide-react';
+import ContextAdvice from '../../components/ContextAdvice';
 import { apiClient } from '../../api/client';
 import { priorities } from '../previewData';
+import AdminOperations from './AdminOperations';
+import './report.css';
 
-const colors = {P1:'var(--status-critical)',P2:'var(--status-high)',P3:'var(--status-medium)',P4:'var(--status-low)'};
+const ReportCharts = lazy(() => import('./ReportCharts'));
 const day = date => date.toISOString().slice(0, 10);
 const viDate = value => value ? value.split('-').reverse().join('/') : '';
 function duration(seconds) {
   if (seconds === null || seconds === undefined) return 'Chưa có dữ liệu';
   return seconds < 3600 ? `${Math.round(seconds / 60)} phút` : `${Math.round(seconds / 360) / 10} giờ`;
 }
+function recentDays(days) {
+  const now = Date.now();
+  return { start: day(new Date(now - (days - 1) * 86400000)), end: day(new Date(now)) };
+}
+
 export function csvCell(value) {
   const raw = String(value ?? '');
   const text=/^[=+\-@\t\r]/.test(raw)?"'"+raw:raw;
@@ -61,26 +70,108 @@ function exportDashboardCsv(start, end, data) {
   link.click();
   URL.revokeObjectURL(link.href);
 }
-export default function RealDashboard() {
-  const [end, setEnd] = useState(() => day(new Date()));
-  const [start, setStart] = useState(() => day(new Date(Date.now() - 6 * 86400000)));
-  const [data, setData] = useState(null);
+export default function RealDashboard({ mutate, overview = false }) {
+  const [range, setRange] = useState(() => recentDays(7));
+  const [draft, setDraft] = useState(range);
+  const [preset, setPreset] = useState(7);
+  const [loaded, setLoaded] = useState(null);
+  const data = loaded?.data;
+  const { start, end } = loaded?.range ?? range;
+  const [pending, setPending] = useState(true);
+  function choosePreset(days) {
+    setPreset(days);
+    if (days) {
+      const next = recentDays(days);
+      setDraft(next);
+      setRange(previous => previous.start === next.start && previous.end === next.end ? previous : next);
+    }
+  }
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [showExtras, setShowExtras] = useState(false);
   useEffect(() => {
     let active = true;
-    setError(''); setData(null);
-    const query = `?startDate=${start}&endDate=${end}`;
+    setError(''); setPending(true);
+    const query = `?startDate=${range.start}&endDate=${range.end}`;
     apiClient(`/analytics/report${query}`)
-      .then(report => { if (active) setData(report); })
-      .catch(failure => { if (active) setError(failure.message); });
+      .then(report => {
+        if (!report?.summary || !Array.isArray(report.categories) || !Array.isArray(report.prioritiesData) || !report.serviceMetrics) {
+          throw new Error('Dữ liệu báo cáo chưa đầy đủ. Vui lòng thử lại.');
+        }
+        if (active) setLoaded({ data: report, range });
+      })
+      .catch(failure => { if (active) setError(failure.message); })
+      .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
-  }, [start, end, retry]);
+  }, [range, retry]);
+  const topCategory = data?.categories.reduce((best, item) => !best || item.count > best.count ? item : best, null);
+  const unclassified = data?.categories.find(item => item.category_id == null);
+  const topTied = topCategory && data.categories.filter(item => item.count === topCategory.count).length > 1;
   const distribution = data?.prioritiesData.map(item => ({ priority:item.priority, name: `${item.priority} — ${priorities[item.priority]}`, value: item.count, percent: item.percent })) || [];
-  return <><header className="page-header"><div><small>BÁO CÁO THỐNG KÊ</small><h1>Báo Cáo Hiệu Suất</h1><p>Khoảng báo cáo: {viDate(start)} – {viDate(end)}</p></div><div className="date-filter"><label>Từ ngày<input type="date" value={start} max={end} onChange={event => setStart(event.target.value)}/></label><label>Đến ngày<input type="date" value={end} min={start} onChange={event => setEnd(event.target.value)}/></label><button type="button" className="button secondary csv-export-btn" disabled={!data} onClick={() => exportDashboardCsv(start, end, data)}>Xuất báo cáo CSV</button></div></header>
-    {error && <div className="alert" role="alert">{error}<button className="button secondary" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>}
-    {!data && !error && <div className="loading">Đang tải số liệu từ MySQL…</div>}
+  const stages = data ? [
+    { label: 'Mới', count: data.summary.incidentOpenCount, tone: 'new' },
+    { label: 'Đang xử lý', count: data.summary.incidentInProgressCount, tone: 'working' },
+    { label: 'Đã xong', count: data.summary.incidentResolvedCount, tone: 'done' },
+  ] : [];
+  const stageTotal = stages.reduce((sum, stage) => sum + (stage.count ?? 0), 0);
+  if (overview) return <AdminOperations data={data} pending={pending} error={error} retry={() => setRetry(value => value + 1)} />;
+  return <div className="performance-report">
+    <header className="report-header">
+      <div><h1>Báo cáo hiệu suất</h1><p>Theo dõi hiệu quả xử lý và cải thiện độ tin cậy dịch vụ IT.</p></div>
+      <button type="button" className="button secondary csv-export-btn" disabled={!data || pending || !!error} onClick={() => exportDashboardCsv(start, end, data)}><Download size={16} aria-hidden="true"/>Xuất báo cáo CSV</button>
+    </header>
+    <div className="report-toolbar"><div role="group" aria-label="Kỳ báo cáo" className="report-presets">
+      {[7, 30, 90, 0].map(days => <button type="button" key={days} aria-pressed={preset === days} onClick={() => choosePreset(days)}>{days ? days + ' ngày' : 'Tùy chỉnh'}</button>)}
+    </div><span>{viDate(start)} – {viDate(end)} · UTC</span></div>
+    {preset === 0 && <form className="date-filter report-custom" onSubmit={event => {event.preventDefault(); setRange({...draft});}}>
+      <label>Từ ngày<input required type="date" value={draft.start} max={draft.end} onChange={event => setDraft({...draft, start:event.target.value})}/></label>
+      <label>Đến ngày<input required type="date" value={draft.end} min={draft.start} onChange={event => setDraft({...draft, end:event.target.value})}/></label>
+      <button className="button secondary" disabled={pending || (draft.start === range.start && draft.end === range.end)}>Áp dụng</button>
+    </form>}
+    {error && <div className="alert" role="alert">{error} {loaded && `Đang hiển thị kỳ đã tải: ${viDate(start)} – ${viDate(end)}.`} <button className="button secondary" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>}
+    {pending && <div className="loading" role="status">Đang tải số liệu báo cáo…</div>}
     {data && <>
+      <section className="report-core" aria-labelledby="core-report-title">
+        <div className="report-section-heading"><h2 id="core-report-title">Hiệu quả xử lý sự cố</h2></div>
+        <div className="report-metrics">
+          <section className="report-metric"><div className="report-metric-label"><span>Thời gian xử lý trung bình</span><span className="report-icon"><Clock3 size={20} aria-hidden="true"/></span></div><strong className={data.summary.incidentMttrSeconds == null ? 'report-value-empty' : ''}>{duration(data.summary.incidentMttrSeconds)}</strong><small>MTTR sự cố · {data.summary.incidentMttrCount ?? 0} sự cố có mốc giải quyết hợp lệ</small></section>
+          <section className="report-metric"><div className="report-metric-label"><span>Sự cố ghi nhận</span><span className="report-icon"><Ticket size={20} aria-hidden="true"/></span></div><strong>{data.summary.incidentTotal ?? 0}</strong><small>Sự cố (INCIDENT) tạo trong kỳ báo cáo</small></section>
+          <section className="report-metric"><div className="report-metric-label"><span>Sự cố đã hoàn thành</span><span className="report-icon report-success"><CheckCircle2 size={20} aria-hidden="true"/></span></div><strong>{data.summary.incidentResolvedCount ?? 0}</strong><small>Sự cố tạo trong kỳ, hiện đã xử lý hoặc đóng</small></section>
+          <section className={`report-metric ${(data.summary.slaBreachedCount ?? 0) > 0 ? 'report-metric-alert' : ''}`}><div className="report-metric-label"><span>Ticket vi phạm SLA</span><span className="report-icon"><ShieldAlert size={20} aria-hidden="true"/></span></div><strong>{data.summary.slaBreachedCount ?? 0}</strong><small>Ticket tạo trong kỳ bị quá hạn phản hồi hoặc xử lý</small><Link to="/tickets" state={{sla:'overdue'}}>Mở ticket đang quá hạn <ArrowUpRight size={15} aria-hidden="true"/></Link></section>
+        </div>
+        <div className="report-breakdown">
+          <section className="report-card report-categories" aria-labelledby="report-categories-title">
+            <div className="report-card-heading"><div><h3 id="report-categories-title">Phân bố sự cố theo loại</h3><p>Tỷ trọng trên {data.summary.incidentTotal ?? 0} sự cố trong kỳ</p></div><BarChart3 size={20} aria-hidden="true"/></div>
+            {data.categories.length ? <ul className="report-category-list">{[...data.categories].sort((a,b) => b.count - a.count).map(item => (
+              <li key={item.category_id ?? 'none'}><div className="report-category-label"><span>{item.name}</span><strong>{item.percent}% <small>· {item.count} sự cố</small></strong></div>
+                <div className={item.category_id == null ? "report-bar report-neutral" : "report-bar"} role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.percent} aria-label={`Tỷ lệ sự cố ${item.name}`}><span style={{width: `${Math.max(0, Math.min(100, item.percent))}%`}}/></div></li>
+            ))}</ul> : <div className="report-empty"><BarChart3 size={28} aria-hidden="true"/><p>Chưa có sự cố trong khoảng ngày này.</p><small>Thử chọn khoảng thời gian khác.</small></div>}
+          </section>
+          <section className="report-card report-progress" aria-labelledby="report-progress-title">
+            <div className="report-card-heading"><div><h3 id="report-progress-title">Tiến độ xử lý</h3><p>Trạng thái hiện tại của sự cố trong kỳ</p></div></div>
+            {data.summary.incidentOpenCount != null ? <>
+              <div className="report-progress-total"><strong>{data.summary.incidentResolvedCount ?? 0}<span> / {data.summary.incidentTotal ?? 0}</span></strong><span>sự cố đã xong</span></div>
+              <div className="report-status-bar" aria-hidden="true">{stages.map(stage => <span key={stage.tone} className={`report-tone-${stage.tone}`} style={{width: `${stageTotal ? (stage.count ?? 0) / stageTotal * 100 : 0}%`}}/>)}</div>
+              <ul className="report-stage-list" aria-label="Sự cố theo tiến độ">{stages.map(stage => <li key={stage.tone}><span><i className={`report-tone-${stage.tone}`} aria-hidden="true"/>{stage.label}</span><strong>{stage.count ?? 0} <small>{stageTotal ? (100 * stage.count / stageTotal).toLocaleString('vi-VN', {maximumFractionDigits:1}) + '%' : '—'}</small></strong></li>)}</ul>
+            </> : <p className="report-empty">Chưa có dữ liệu tiến độ.</p>}
+          </section>
+        </div>
+        <p className="report-method"><Info size={15} aria-hidden="true"/><span>MTTR tính từ lúc tạo đến lần giải quyết đầu tiên đã ghi nhận. Tỷ lệ dùng tổng INCIDENT trong kỳ làm mẫu số. Ngày tính theo UTC.</span></p>
+        <div className="report-advice">
+          <h3>Phân tích báo cáo và phòng ngừa sự cố</h3>
+          <p className="report-source">Nhận định tự động từ số liệu trong kỳ</p>
+          <ul className="report-insights">
+            {data.summary.slaBreachedCount > 0 && <li><strong>{data.summary.slaBreachedCount} ticket vi phạm SLA</strong><span>Kiểm tra mốc phản hồi và giải quyết. Danh sách quá hạn hiện tại có thể khác số vi phạm trong kỳ.</span></li>}
+            {topCategory && <li><strong>{topCategory.name} · {topCategory.percent}%</strong><span>{topCategory.count} sự cố, {topTied ? 'đồng hạng cao nhất' : 'nhiều nhất trong kỳ'}. Đối chiếu triệu chứng trước khi điều tra nguyên nhân chung.</span></li>}
+            {unclassified?.count > 0 && <li><strong>{unclassified.count} sự cố chưa phân loại · {unclassified.percent}%</strong><span>Rà soát danh mục để báo cáo phản ánh đúng nhóm cần hỗ trợ.</span></li>}
+            <li><strong>{data.summary.incidentMttrCount ? `MTTR ${duration(data.summary.incidentMttrSeconds)} · ${data.summary.incidentMttrCount} sự cố` : 'Chưa đủ dữ liệu tính MTTR'}</strong><span>{data.summary.incidentMttrCount > 0 ? (data.summary.incidentMttrCount < 5 ? 'Mẫu nhỏ, từng sự cố có thể ảnh hưởng nhiều đến trung bình. Mở rộng kỳ trước khi so sánh.' : 'Đối chiếu kỳ có phạm vi tương đương trước khi đánh giá tốc độ xử lý.') : 'Chọn kỳ có sự cố đã ghi nhận mốc giải quyết hợp lệ.'}</span></li>
+          </ul>
+          <ContextAdvice key={`${start}:${end}`} title="Phân tích sâu với AI"
+            request={mutate} consent="Gemini nhận số liệu tổng hợp của kỳ đang xem. Kết quả là gợi ý để quản trị viên đối chiếu."
+            payload={{report_start:start,report_end:end,prompt:'Phân tích MTTR sự cố, phân loại và SLA. Tách dữ kiện, giả thuyết và hành động đề xuất. Nêu giới hạn mẫu và không kết luận nguyên nhân gốc.'}} />
+        </div>
+      </section>
+      <details className="core-disclosure report-details" onToggle={event=>setShowExtras(event.currentTarget.open)}><summary>Số liệu và biểu đồ bổ sung<span className="report-details-hint">Xu hướng theo ngày · Ưu tiên · Hiệu quả dịch vụ</span></summary>
       {data.hotspots?.hotspot_count > 0 && (
         <section className={`panel hotspots-panel ${data.hotspots.outage_detected ? 'is-critical' : ''}`} role="region" aria-label="Cảnh báo sự cố diện rộng">
           <div className="hotspots-head">
@@ -124,9 +215,7 @@ export default function RealDashboard() {
           <div><span>Tạm dừng SLA TB</span><strong>{duration(data.summary.avgSlaPausedSeconds)}</strong><small>Thời gian chờ người dùng phản hồi</small></div>
         </div>
       </section>
-      <div className="charts"><section className="panel"><h3>Số lượng Ticket theo ngày</h3><p>{viDate(start)} – {viDate(end)} · Dữ liệu MySQL</p><div className="chart">{data.daily.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={data.daily} margin={{top:20,right:15,bottom:10,left:-20}}><CartesianGrid vertical={false} stroke="var(--border-hairline)"/><XAxis dataKey="day" axisLine={false} tickLine={false}/><YAxis axisLine={false} tickLine={false}/><Tooltip/><Bar isAnimationActive={false} dataKey="count" name="Ticket" fill="var(--color-chart-bar)" radius={[3,3,0,0]} maxBarSize={42}/></BarChart></ResponsiveContainer> : <div className="empty">Không có ticket trong khoảng ngày này.</div>}</div><small>■ Số ticket được tạo trong ngày</small></section>
-        <section className="panel"><h3>Phân bố Mức độ ưu tiên</h3><p>{data.summary.total} ticket trong khoảng ngày đã chọn</p><div className="pie-chart">{distribution.length ? <ResponsiveContainer width="100%" height="100%"><PieChart><Pie isAnimationActive={false} data={distribution} dataKey="value" strokeWidth={3} stroke="var(--bg-surface)">{distribution.map((item,index) => <Cell key={item.name} fill={colors[item.priority]}/>)}</Pie><Tooltip/></PieChart></ResponsiveContainer> : <div className="empty">Chưa có dữ liệu ưu tiên.</div>}</div><div className="legend">{distribution.map((item,index) => <div key={item.name}><span><i style={{background:colors[item.priority]}}/>{item.name}</span><span>{item.value} ticket</span><strong>{item.percent}%</strong></div>)}</div></section></div>
-      <section className="panel category-report"><h3>Thời gian xử lý và tỷ lệ sự cố theo loại</h3><div className="incident-core-report"><div><span>MTTR sự cố</span><strong>{duration(data.summary.incidentMttrSeconds)}</strong><small>{data.summary.incidentMttrCount??0} sự cố có mốc giải quyết hợp lệ</small></div><div><span>Sự cố ghi nhận</span><strong>{data.summary.incidentTotal??0}</strong><small>INCIDENT tạo trong khoảng ngày đã chọn</small></div><div><span>Đã giải quyết / đóng</span><strong>{data.summary.incidentResolvedCount??0}</strong><small>Không gộp yêu cầu dịch vụ SERVICE_REQUEST</small></div></div><p>MTTR = trung bình thời gian từ tạo đến mốc giải quyết đầu tiên đã ghi. Tỷ lệ dưới đây = số sự cố trong danh mục / tổng sự cố trong khoảng ngày × 100; thời gian UTC.</p>{data.categories.length ? <div className="legend">{data.categories.map(item => <div key={item.category_id ?? 'none'}><span>{item.name}</span><span>{item.count} ticket</span><strong>{item.percent}%</strong></div>)}</div> : <p>Chưa có dữ liệu danh mục.</p>}</section>
+      {showExtras && <Suspense fallback={<p role="status">Đang tải biểu đồ bổ sung…</p>}><ReportCharts data={data} distribution={distribution} startLabel={viDate(start)} endLabel={viDate(end)} /></Suspense>}
       <section className="panel category-report service-analytics" aria-label="Chỉ số dịch vụ">
         <h3>Hiệu quả dịch vụ và tải hỗ trợ</h3><p>Chỉ số hoạt động theo ngày UTC đã chọn; tồn đọng theo snapshot lúc {data.serviceMetrics.workload.asOfUtc} UTC.</p>
         <div className="service-metric-grid">
@@ -142,6 +231,7 @@ export default function RealDashboard() {
         <h4>Tồn đọng theo đội</h4><div className="service-workload-scroll"><table><thead><tr><th>Đội phụ trách</th><th>Đang mở</th><th>Chưa giao</th><th>Chờ người dùng</th><th>Chờ duyệt dịch vụ</th></tr></thead><tbody>{data.serviceMetrics.workload.teams.length?data.serviceMetrics.workload.teams.map(team=><tr key={team.unitId??'unassigned'}><td>{team.unitName}</td><td>{team.openTickets}</td><td>{team.unassigned}</td><td>{team.waitingForUser}</td><td>{team.pendingServiceApproval}</td></tr>):<tr><td colSpan="5">Chưa có ticket tồn đọng.</td></tr>}</tbody></table></div>{data.serviceMetrics.workload.hasMore&&<small>Đang hiển thị 20 đội có tồn đọng lớn nhất; tổng tồn đọng phía trên bao gồm toàn bộ đội.</small>}
         <h4>Tín hiệu báo cáo sự cố lặp</h4><div className="service-workload-scroll"><table><thead><tr><th>Danh mục</th><th>Đội hiện tại</th><th>Kỳ trước</th><th>Kỳ đang chọn</th></tr></thead><tbody>{data.serviceMetrics.incidentRecurrence.reportedGroups.length?data.serviceMetrics.incidentRecurrence.reportedGroups.map((group,index)=><tr key={`${group.category_id}-${group.unit_id}-${index}`}><td>{group.category_name}</td><td>{group.unit_name}</td><td>{group.previous_reports}</td><td>{group.current_reports}</td></tr>):<tr><td colSpan="4">Chưa có nhóm xuất hiện ở cả hai kỳ.</td></tr>}</tbody></table></div><p>{data.serviceMetrics.incidentRecurrence.limitation} Cần xác minh nguyên nhân qua Incident/Problem trước khi coi đây là sự cố lặp cùng gốc.</p>
       </section>
+      </details>
     </>}
-  </>;
+  </div>;
 }

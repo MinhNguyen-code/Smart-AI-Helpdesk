@@ -55,6 +55,7 @@ export async function askGroundedCopilot(user, input, {
   geminiClient = generateGroundedCopilotReply, triageSimulator = simulateTicketTriage, contextLoader = loadCopilotContext,
 } = {}) {
   if (!user?.id || !['END_USER', 'IT_AGENT', 'ADMIN'].includes(user.role)) fail(403, 'Active approved account required');
+  if (input.report_start && user.role !== 'ADMIN') fail(403, 'Không có quyền đọc báo cáo quản trị.');
   const { prompt, ticket_id } = input;
   const locale = input.locale || (/[ăâđêôơưáàảãạếệồớứ]/i.test(prompt) ? 'vi' : /\b(my|the|how|please|cannot|ticket status|wifi is)\b/i.test(prompt) ? 'en' : 'vi');
   const scope = user.role!=='ADMIN' && /\bkpi\b|\bmttr\b|\bmtta\b|all users|toàn hệ thống|analytics|thống kê toàn/i.test(prompt) ? 'UNSAFE' : classifyCopilotScope(prompt);

@@ -24,6 +24,8 @@ export async function getAnalyticsSummary(dateRange, database = db) {
   return {
     total,
     incidentTotal:Number(row.incident_total||0),
+    incidentOpenCount:Number(row.incident_open_count||0),
+    incidentInProgressCount:Number(row.incident_in_progress_count||0),
     incidentResolvedCount:Number(row.incident_resolved_count||0),
     incidentMttrSeconds:row.incident_mttr_seconds==null?null:Number(row.incident_mttr_seconds),
     incidentMttrCount:Number(row.incident_mttr_count||0),

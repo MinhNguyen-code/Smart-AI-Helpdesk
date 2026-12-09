@@ -23,6 +23,8 @@ export function getAnalyticsSummaryRow({ start, endExclusive }, client = db) {
       OR (resolution_deadline_at IS NOT NULL AND ((resolved_at IS NOT NULL AND resolved_at > resolution_deadline_at) OR (resolved_at IS NULL AND status IN ('OPEN','IN_PROGRESS') AND UTC_TIMESTAMP() > resolution_deadline_at)))
       THEN 1 ELSE 0 END) AS sla_breached_count,
     SUM(CASE WHEN ticket_kind = 'INCIDENT' THEN 1 ELSE 0 END) AS incident_total,
+    SUM(CASE WHEN ticket_kind = 'INCIDENT' AND status = 'OPEN' THEN 1 ELSE 0 END) AS incident_open_count,
+    SUM(CASE WHEN ticket_kind = 'INCIDENT' AND status IN ('IN_PROGRESS','PENDING_USER') THEN 1 ELSE 0 END) AS incident_in_progress_count,
     SUM(CASE WHEN ticket_kind = 'INCIDENT' AND status IN ('RESOLVED','CLOSED') THEN 1 ELSE 0 END) AS incident_resolved_count,
     AVG(CASE WHEN ticket_kind = 'INCIDENT' AND resolved_at IS NOT NULL AND resolved_at >= created_at THEN TIMESTAMPDIFF(SECOND,created_at,resolved_at) END) AS incident_mttr_seconds,
     SUM(CASE WHEN ticket_kind = 'INCIDENT' AND resolved_at IS NOT NULL AND resolved_at >= created_at THEN 1 ELSE 0 END) AS incident_mttr_count,

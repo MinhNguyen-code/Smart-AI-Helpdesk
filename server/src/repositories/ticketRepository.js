@@ -42,11 +42,12 @@ export function filterTicketList(query, { search, priority, category_id, unit_id
   if (start_date) query.where('tickets.created_at', '>=', `${start_date} 00:00:00`);
   if (end_date) query.where('tickets.created_at', '<', `${new Date(Date.parse(end_date) + 86400000).toISOString().slice(0,10)} 00:00:00`);
   if (sla) {
-    query.whereIn('status', ['OPEN', 'IN_PROGRESS']);
-    if (sla === 'overdue') query.where(bound => bound.where('resolution_deadline_at', '<', query.client.raw('UTC_TIMESTAMP()'))
-      .orWhere(response => response.whereNull('first_response_at').where('response_deadline_at', '<', query.client.raw('UTC_TIMESTAMP()'))));
-    else query.where('resolution_deadline_at', '>=', query.client.raw('UTC_TIMESTAMP()'))
-      .where('resolution_deadline_at', '<=', query.client.raw('DATE_ADD(UTC_TIMESTAMP(), INTERVAL 60 MINUTE)'));
+    const now = query.client.raw('UTC_TIMESTAMP()');
+    const limit = query.client.raw('DATE_ADD(UTC_TIMESTAMP(), INTERVAL 60 MINUTE)');
+    const timeWindow = (part, field) => sla === 'overdue' ? part.where(field, '<', now) : part.whereBetween(field, [now, limit]);
+    query.whereIn('status', ACTIVE_TICKET_STATUSES).where(bound => bound
+      .where(resolve => timeWindow(resolve.whereNot('status', 'PENDING_USER').whereNull('resolved_at'), 'resolution_deadline_at'))
+      .orWhere(response => timeWindow(response.whereNull('first_response_at'), 'response_deadline_at')));
   }
   return query;
 }
@@ -129,8 +130,13 @@ export function listActiveTicketsForUnit(unitId, client = db) {
     .select('assignee_id');
 }
 
-export function listSlaCandidateIdsPage(afterId = 0, limit = 100, client = db) {
-  return client('tickets').whereIn('status',ACTIVE_TICKET_STATUSES).where('id', '>', afterId).orderBy('id').limit(limit).select('id');
+export function listSlaCandidateIdsPage(afterId = 0, limit = 100, client = db, now = new Date()) {
+  return client('tickets').whereIn('status',ACTIVE_TICKET_STATUSES).where('id', '>', afterId).where(overdue => overdue
+    .where(response => response.where('response_deadline_at', '<', now)
+      .where(done => done.whereNull('first_response_at').orWhereColumn('first_response_at', '>', 'response_deadline_at')))
+    .orWhere(resolve => resolve.whereNot('status', 'PENDING_USER').where('resolution_deadline_at', '<', now)
+      .where(done => done.whereNull('resolved_at').orWhereColumn('resolved_at', '>', 'resolution_deadline_at'))))
+    .orderBy('id').limit(limit).select('id');
 }
 
 export function findSimilarAuthorizedTickets(user, keywords, limit = 3, client = db) {

@@ -108,6 +108,13 @@ test('Production improvements on an isolated MySQL instance', { skip: !enabled }
     const [ticketId]=await db('tickets').insert({ticket_code:`PRIV-${tag.slice(0,10)}`,reporter_id:end.id,assignee_id:agent.id,title:'Privacy fixture',description:'Synthetic only',priority:'P3',status:'IN_PROGRESS'});
     const conversation=await openConversation(end,{kind:'TICKET_SUPPORT',ticket_id:ticketId},db);
     const endpoint=`/api/v1/chat/conversations/${conversation.id}/messages`;
+    const agentAuth=await cookie({ user: agent });
+    const sentByAgent=await request(app).post(endpoint).set('Cookie',agentAuth).set('Origin',config.clientUrl).set('X-CSRF-Token',tag)
+      .send({message:'Bạn cho IT biết lúc nào lỗi xuất hiện nhé.',client_message_id:randomUUID()});
+    assert.equal(sentByAgent.status,201);
+    const reporterView=await request(app).get(endpoint).set('Cookie',auth);
+    assert.equal(reporterView.status,200);
+    assert.ok(reporterView.body.items.some(row=>row.id===sentByAgent.body.id));
     assert.equal((await request(app).post(endpoint).set('Cookie', auth).send({message:'blocked',client_message_id:randomUUID()})).status, 403);
     const payload = { message: '<img src=x onerror=alert(1)> user@example.com', client_message_id: randomUUID() };
     const sent = await request(app).post(endpoint).set('Cookie', auth).set('Origin', config.clientUrl).set('X-CSRF-Token', tag).send(payload);
@@ -133,6 +140,9 @@ test('Production improvements on an isolated MySQL instance', { skip: !enabled }
     await assert.rejects(loadCopilotContext(other, { ticket_id: id }, db), { statusCode: 404 });
     const staff = await loadCopilotContext(agent, { ticket_id: id,include_work:true }, db); assert.ok(JSON.stringify(staff).includes('PRIVATE STAFF NOTE'));
     const report = await loadCopilotContext(admin, {prompt:'Phân tích KPI Helpdesk'}, db); assert.ok(report.analytics.summary.total >= 1);assert.ok(report.analytics.serviceMetrics);assert.equal(typeof report.analytics.serviceMetrics.reopened.tickets,'number');
+    const older = await loadCopilotContext(admin, {prompt:'Phân tích KPI Helpdesk',report_start:'2000-01-01',report_end:'2000-01-02'}, db);
+    assert.deepEqual(older.analytics.range,{start:'2000-01-01',endExclusive:'2000-01-03'});
+    assert.equal(older.analytics.summary.total,0);
   });
   await t.test('demoted administrator cannot use a stale role to perform privileged writes', async () => {
     const second = await user('ADMIN');

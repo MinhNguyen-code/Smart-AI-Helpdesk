@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../../App';
+import DashboardOverview from './DashboardOverview';
 import { apiClient } from '../../api/client';
 
 vi.mock('../../api/client', () => ({ apiClient: vi.fn() }));
@@ -75,6 +76,7 @@ function mockSessionForRole(role = 'ADMIN') {
         user: { id: 1, full_name: `User ${role}`, role },
       });
     }
+    if (endpoint.startsWith('/analytics/report')) return Promise.reject(new Error('Chưa có dữ liệu báo cáo'));
     if (endpoint === '/portal') return Promise.resolve({counts:{OPEN:1,IN_PROGRESS:1,RESOLVED:1},recent:sampleApiTickets,updates:[],unread:0});
     if (endpoint.startsWith('/tickets/')) {
       const id = Number(endpoint.split('/').pop());
@@ -107,13 +109,11 @@ function mockSessionForRole(role = 'ADMIN') {
 
 describe('Dashboard Overview & Collapsible AppShell', () => {
   it('renders Tổng quan with 4 real KPI cards, 3-column workflow preview, MTTR chart, and P1/P2 high-priority table', async () => {
-    mockSessionForRole('ADMIN');
-
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <App />
-      </MemoryRouter>
-    );
+    // The ticket-based overview is now its own component; /dashboard uses the consolidated report.
+    const openTicket = vi.fn();
+    render(<MemoryRouter><DashboardOverview tickets={sampleApiTickets} totalTickets={3}
+      categories={[]} onOpenTicket={openTicket} user={{role:'ADMIN'}} url={path => path}
+      Badge={({priority}) => <span>{priority}</span>} Sla={() => null} /></MemoryRouter>);
 
     await waitFor(
       () => expect(screen.getByRole('heading', { name: 'Tổng quan', level: 1 })).toBeTruthy(),
@@ -144,12 +144,8 @@ describe('Dashboard Overview & Collapsible AppShell', () => {
     // P3 ticket (#INC-2103) must not appear in High Priority P1/P2 table
     expect(within(hpSection).queryByText('#INC-2103')).toBeNull();
 
-    // Clicking a ticket opens the Ticket Detail dialog
     fireEvent.click(within(hpSection).getByText('#INC-2101'));
-    await waitFor(
-      () => expect(screen.getByRole('heading', { name: /#INC-2101 — Mất kết nối máy chủ LMS toàn trường/i })).toBeTruthy(),
-      { timeout: 5000 }
-    );
+    expect(openTicket).toHaveBeenCalledWith(sampleApiTickets[0]);
   }, 15000);
 
   it('toggles collapsible sidebar and persists preference in localStorage', async () => {
@@ -162,7 +158,7 @@ describe('Dashboard Overview & Collapsible AppShell', () => {
     );
 
     await waitFor(
-      () => expect(screen.getByRole('heading', { name: 'Tổng quan', level: 1 })).toBeTruthy(),
+      () => expect(screen.getByRole('heading', { name: 'Tổng quan sự cố', level: 1 })).toBeTruthy(),
       { timeout: 15000 }
     );
 
@@ -193,19 +189,19 @@ describe('Dashboard Overview & Collapsible AppShell', () => {
     );
 
     await waitFor(
-      () => expect(screen.getByRole('heading', { name: /Bộ phận IT có thể giúp gì/, level: 1 })).toBeTruthy(),
+      () => expect(screen.getByRole('heading', { name: 'Hỗ trợ sự cố IT', level: 1 })).toBeTruthy(),
       { timeout: 15000 }
     );
 
-    const nav = screen.getByLabelText('Điều hướng chính');
-    expect(within(nav).getByText('Trang chủ')).toBeTruthy();
+    const nav = screen.getByLabelText('Điều hướng chính', {selector:'aside'});
+    expect(within(nav).getByText('Gửi yêu cầu hỗ trợ')).toBeTruthy();
     expect(within(nav).getByText('Yêu cầu của tôi')).toBeTruthy();
     expect(within(nav).queryByText('Kanban')).toBeNull();
     expect(within(nav).getByText('Trao đổi với IT')).toBeTruthy();
 
     // Admin menus must be hidden for END_USER
     expect(within(nav).queryByText('Người dùng')).toBeNull();
-    expect(within(nav).queryByText('Quy tắc & SLA')).toBeNull();
+    expect(within(nav).queryByText('Quy tắc ưu tiên')).toBeNull();
     expect(within(nav).queryByText('Báo cáo')).toBeNull();
   });
 });

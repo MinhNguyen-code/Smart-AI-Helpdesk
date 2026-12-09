@@ -1,0 +1,49 @@
+.ops-home {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: clamp(16px, 2.5vw, 36px);
+  container-type: inline-size;
+}
+.ops-header, .ops-band, .ops-band h2, .ops-links a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ops-header, .ops-band { justify-content: space-between; flex-wrap: wrap; }
+.ops-header { margin-bottom: 24px; }
+.ops-header h1 { margin-bottom: 4px; font-size: clamp(25px, 2.2vw, 34px); }
+.ops-queue, .ops-card {
+  padding: clamp(16px, 2vw, 28px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  min-width: 0;
+}
+.ops-queue { background: linear-gradient(115deg, var(--accent-indigo-soft), var(--bg-surface) 75%); }
+.ops-band svg, .ops-links a > svg:first-child { color: var(--accent-indigo); }
+.ops-counts { display: grid; grid-template-columns: repeat(3, 1fr); margin-block: 24px; }
+.ops-counts > div { display: grid; align-content: start; gap: 4px; }
+.ops-counts > div + div { border-inline-start: 1px solid var(--border-hairline); padding-inline-start: clamp(10px, 2vw, 32px); }
+.ops-counts strong { font-size: clamp(30px, 4vw, 52px); line-height: 1.1; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+.ops-counts span { font-size: 14px; color: var(--ink-secondary); }
+.ops-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
+.ops-card h2 { margin-bottom: 16px; }
+.ops-card table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ops-card th, .ops-card td { padding: 10px 4px; text-align: end; border-top: 1px solid var(--border-hairline); }
+.ops-card th:first-child { text-align: start; overflow-wrap: anywhere; }
+.ops-card thead th { border: 0; font-weight: 500; color: var(--ink-secondary); font-size: 12px; }
+.ops-card tbody th { font-weight: 550; }
+.ops-links a { padding: 12px 0; border-top: 1px solid var(--border-hairline); }
+.ops-links a:hover span { text-decoration: underline; }
+.ops-links a svg:last-child { margin-inline-start: auto; color: var(--ink-secondary); }
+.ops-empty { padding-block: 10px; font-size: 14px; }
+@container (max-width: 640px) {
+  .ops-grid { grid-template-columns: 1fr; }
+  .ops-links { grid-row: 1; }
+}
+@container (max-width: 400px) {
+  .ops-header { align-items: start; flex-direction: column; }
+  .ops-counts span { font-size: 12px; }
+  .ops-counts > div { padding-inline-end: 5px; }
+}

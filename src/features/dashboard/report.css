@@ -1,0 +1,131 @@
+.performance-report { min-width: 0; color: var(--ink-primary); }
+.performance-report .report-header { align-items: flex-end; gap: 24px; margin-bottom: 30px; }
+.performance-report .report-header h1 { letter-spacing: -.035em; }
+.performance-report .date-filter { flex-wrap: wrap; gap: 10px; }
+.performance-report .date-filter input { min-height: 42px; }
+.performance-report .csv-export-btn { min-height: 42px; gap: 8px; }
+.report-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.report-section-heading h2 { font-size: 16px; font-weight: 600; margin: 0; }
+.report-section-heading > span { color: var(--ink-muted); font-size: 12px; }
+.report-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 20px; }
+.report-metric, .report-card { min-width: 0; background: var(--bg-surface); border: 1px solid var(--border-hairline); border-radius: 12px; box-shadow: var(--shadow-xs); }
+.report-metric { padding: 20px 22px; border-top: 3px solid var(--accent-indigo); }
+.report-metric-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink-secondary); font-size: 13px; font-weight: 500; }
+.report-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 10px; background: var(--accent-indigo-soft); color: var(--accent-indigo); }
+.report-metric > strong { display: block; font-size: 34px; line-height: 1.2; letter-spacing: -.04em; font-weight: 650; font-variant-numeric: tabular-nums; margin: 10px 0; }
+.report-metric > .report-value-empty { font-size: 22px; letter-spacing: -.02em; }
+.report-metric > small { display: block; color: var(--ink-secondary); font-size: 12px; line-height: 1.6; }
+.report-metric > a { display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--accent-indigo); }
+.report-metric > a:hover { text-decoration: underline; }
+.report-metric-alert { border-top-color: var(--status-critical); }
+.report-metric-alert > strong { color: var(--status-critical); }
+.report-metric-alert .report-icon { color: var(--status-critical); background: var(--status-critical-bg); }
+.report-breakdown { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr); gap: 20px; }
+.report-card { padding: 24px; }
+.report-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+.report-card-heading h3 { font-size: 16px; font-weight: 600; margin: 0 0 5px; }
+.report-card-heading p { color: var(--ink-secondary); font-size: 12px; line-height: 1.6; margin: 0; }
+.report-card-heading > svg { color: var(--ink-muted); flex-shrink: 0; }
+.report-category-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 24px; }
+.report-category-label { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; font-size: 13px; margin-bottom: 10px; }
+.report-category-label > span { min-width: 0; overflow-wrap: anywhere; }
+.report-category-label > strong { flex-shrink: 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+.report-category-label small { color: var(--ink-secondary); font-size: 12px; font-weight: 400; }
+.report-bar { height: 10px; border-radius: 4px; overflow: hidden; background: var(--bg-subtle); }
+.report-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-indigo); }
+.report-progress-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
+.report-progress-total > strong { font-size: 30px; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.report-progress-total > strong > span { color: var(--ink-muted); font-size: 20px; font-weight: 400; }
+.report-progress-total > span { color: var(--ink-secondary); font-size: 12px; }
+.report-status-bar { display: flex; gap: 3px; overflow: hidden; height: 10px; border-radius: 4px; background: var(--bg-subtle); }
+.report-status-bar > span { min-width: 0; }
+.report-tone-new { background: var(--accent-indigo); }
+.report-tone-working { background: var(--status-high); }
+.report-tone-done { background: var(--status-success); }
+.report-stage-list { list-style: none; padding: 0; margin: 18px 0 0; }
+.report-stage-list li { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; gap: 12px; font-size: 13px; }
+.report-stage-list li + li { border-top: 1px solid var(--border-hairline); }
+.report-stage-list li > span { display: flex; align-items: center; gap: 9px; }
+.report-stage-list i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.report-stage-list strong { font-variant-numeric: tabular-nums; }
+.report-method { display: flex; align-items: flex-start; gap: 8px; color: var(--ink-secondary); font-size: 12px; line-height: 1.7; margin: 16px 2px 20px; }
+.report-method svg { flex-shrink: 0; margin-top: 3px; }
+.report-advice, .performance-report > .report-details { border: 1px solid var(--border-hairline); border-radius: 10px; background: var(--bg-surface); }
+.performance-report .report-advice > details { border: 0; margin: 0; padding: 0 20px; }
+.performance-report .report-advice summary { padding: 18px 0; color: var(--accent-indigo); }
+.performance-report .report-advice p { font-size: 13px; line-height: 1.75; }
+.performance-report .report-advice details[open] { padding-bottom: 20px; }
+.performance-report > .report-details { margin-top: 16px; padding: 0 20px; }
+.performance-report > .report-details > summary { padding: 18px 0; cursor: pointer; }
+.report-details-hint { font-weight: 400; font-size: 12px; color: var(--ink-secondary); margin-left: 14px; }
+.performance-report > .report-details[open] { padding-bottom: 20px; }
+.performance-report > .report-details[open] > summary { margin-bottom: 14px; border-bottom: 1px solid var(--border-hairline); }
+.report-empty { text-align: center; color: var(--ink-secondary); padding: 24px 0; }
+.report-empty > svg { margin: 0 auto 10px; color: var(--ink-muted); }
+.report-empty p { font-size: 14px; margin: 0 0 8px; }
+.report-empty small { font-size: 12px; }
+@media (max-width: 1150px) {
+  .performance-report .report-header { align-items: flex-start; flex-direction: column; gap: 18px; }
+  .report-metric { padding: 16px; }
+  .report-breakdown { grid-template-columns: minmax(0, 1.3fr) minmax(250px, 1fr); gap: 16px; }
+}
+@media (max-width: 700px) {
+  .report-metrics, .report-breakdown { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .report-section-heading { align-items: flex-start; flex-direction: column; gap: 6px; }
+  .report-metric > strong { font-size: 30px; margin: 6px 0; }
+  .report-card { padding: 20px; }
+  .performance-report .date-filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .performance-report .date-filter label, .performance-report .date-filter input { min-width: 0; width: 100%; }
+  .performance-report .csv-export-btn { grid-column: 1 / -1; width: 100%; justify-content: center; }
+  .report-category-label small { display: block; text-align: right; margin-top: 3px; }
+  .report-details-hint { display: block; margin: 6px 0 0 15px; line-height: 1.6; }
+}
+
+.performance-report { padding: clamp(16px, 2.2vw, 32px); max-width: 1740px; margin-inline:auto; }
+.performance-report .report-header { display:flex; align-items:center; justify-content:space-between; flex-direction:row; margin:0 0 20px; }
+.report-header h1 { font-size:clamp(24px,2vw,32px); font-weight:650; margin:0 0 5px; }
+.report-header p,.report-source { color:var(--ink-secondary); font-size:13px; }
+.report-toolbar { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:10px; padding-bottom:16px; border-bottom:1px solid var(--border-hairline); margin-bottom:20px; }
+.report-toolbar > span,.report-stage-list small { color:var(--ink-secondary); font-size:12px; }
+.report-presets { display:inline-flex; border-radius:8px; background:var(--bg-subtle); padding:3px; gap:2px; }
+.report-presets button { color:var(--ink-secondary); padding:6px 12px; border:1px solid transparent; border-radius:6px; font-size:13px; }
+.report-presets button[aria-pressed=true] { background:var(--bg-surface); color:var(--ink-primary); border-color:var(--border-hairline); box-shadow:var(--shadow-xs); }
+.report-custom { margin-bottom:18px; align-items:end; }
+.report-metrics, .report-breakdown { grid-template-columns: repeat(12,minmax(0,1fr)); }
+.report-metric { grid-column:span 3; }
+.report-categories { grid-column:span 7; }
+.report-progress { grid-column:span 5; }
+.report-success { background:var(--status-success-bg); color:var(--status-success); }
+.report-bar.report-neutral > span { background:var(--ink-muted); }
+.report-stage-list small { display:inline-block; width:45px; text-align:right; font-weight:400; }
+.report-advice { padding:20px 24px 0; }
+.report-advice h3 { font-size:17px; font-weight:600; }
+.report-source { margin:4px 0 12px; }
+.report-insights { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 24px; padding:0; list-style:none; }
+.report-insights li { padding-left:12px; border-left:2px solid var(--border-hairline); }
+.report-insights strong,.report-insights span { display:block; font-size:13px; line-height:1.6; }
+.report-insights span { color:var(--ink-secondary); margin-top:3px; }
+.performance-report .report-advice > details { border-top:1px solid var(--border-hairline); padding-inline:0; margin-top:16px; }
+@media(max-width:1100px){.report-metric { grid-column:span 6; }}
+@media(max-width:700px){
+  .performance-report .report-header { flex-direction:column; align-items:flex-start; gap:12px; }
+  .report-metric,.report-progress,.report-categories { grid-column:span 12; }
+  .report-insights {grid-template-columns:1fr;}
+  .report-advice {padding:16px 16px 0;}
+}
+
+/* Keep the essential measurements together on a phone and leave room for the chart. */
+@media (min-width:360px) and (max-width:700px) {
+  .report-metric { grid-column:span 6; padding:14px; }
+  .report-metric-label { align-items:flex-start; min-height:34px; line-height:1.35; }
+  .report-metric-label .report-icon { display:none; }
+  .report-metric > strong { font-size:27px; }
+  .report-metric > small { line-height:1.45; }
+}
+.performance-report .report-header { align-items:center; }
+.performance-report .report-card-heading { margin-bottom:16px; }
+.performance-report .report-stage-list { margin-top:12px; }
+.performance-report .report-stage-list li { padding:6px 0; }
+.performance-report .report-metric { box-shadow:none; }
+.performance-report .report-category-label small { white-space:nowrap; }
+@media (max-width:700px){.performance-report .report-header {align-items:flex-start;}}

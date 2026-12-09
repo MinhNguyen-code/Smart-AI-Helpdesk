@@ -1,5 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
 
 async function fixture(page, role = 'IT_AGENT') {
   const requests = [];
@@ -33,7 +32,7 @@ async function fixture(page, role = 'IT_AGENT') {
   return requests;
 }
 
-test('Agent changes work queues, reads assignment/load/reason and sees approaching SLA at desktop/mobile', async ({ page }) => {
+test('Agent changes work queues, reads assignment/load/reason and sees approaching SLA at desktop/mobile', async ({ page }, testInfo) => {
   const requests = await fixture(page);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -41,7 +40,8 @@ test('Agent changes work queues, reads assignment/load/reason and sees approachi
     await expect(page.locator('.ticket-card')).toHaveCount(5);
     await page.getByRole('button', { name: /Việc của tôi/ }).click();
     await expect(page.locator('.ticket-card')).toHaveCount(1);
-    for (const text of ['Kỹ thuật viên Mạng A', '1 ticket mở', 'tải mở thấp nhất', 'Sắp hết SLA']) await expect(page.locator('.ticket-card')).toContainText(text);
+    for (const text of ['Kỹ thuật viên Mạng A', '1 ticket mở', 'tải mở thấp nhất']) await expect(page.locator('.ticket-card')).toContainText(text);
+    await expect(page.locator('.ticket-card .sla.approaching')).toContainText('Hạn xử lý còn');
     await expect(page.getByRole('button', { name: /Việc của tôi/ })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: /Hàng chờ nhóm/ }).click();
     await expect(page.locator('.ticket-card')).toHaveCount(2);
@@ -56,8 +56,7 @@ test('Agent changes work queues, reads assignment/load/reason and sees approachi
       const heading = await page.getByRole('heading', { name: 'Bảng Kanban Tương tác' }).boundingBox();
       expect(heading.x).toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
     }
-    await mkdir('docs/screenshots/agent-queues', { recursive: true });
-    await page.screenshot({ path: `docs/screenshots/agent-queues/my-work-${width}.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(`my-work-${width}.png`), fullPage: true });
   }
   expect(requests).toEqual(expect.arrayContaining(['mine', 'team', 'review']));
 });

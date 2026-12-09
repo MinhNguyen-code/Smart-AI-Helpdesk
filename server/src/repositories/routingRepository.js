@@ -43,6 +43,12 @@ export function listUnitMemberships(client = db) {
   return client('support_unit_memberships').select('unit_id', 'user_id', 'is_available');
 }
 
+export function listNamedUnitMemberships(client = db) {
+  return client('support_unit_memberships as member')
+    .join('users as user', 'user.id', 'member.user_id')
+    .select('member.unit_id', 'member.user_id', 'member.is_available', 'user.full_name');
+}
+
 export function findUnitMembership(unitId, userId, lock = false, client = db) {
   const query = client('support_unit_memberships').where({ unit_id: unitId, user_id: userId });
   if (lock) query.forShare();
@@ -72,7 +78,7 @@ export function deleteRemovedUnitMemberships(unitId, keepUserIds = [], client = 
 
 export function upsertUnitMembership(unitId, member, client = db) {
   return client('support_unit_memberships')
-    .insert({ unit_id: unitId, ...member })
+    .insert({ unit_id: unitId, user_id: member.user_id, is_available: member.is_available })
     .onConflict(['unit_id', 'user_id'])
     .merge({ is_available: member.is_available });
 }

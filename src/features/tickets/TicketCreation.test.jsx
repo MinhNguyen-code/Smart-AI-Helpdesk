@@ -48,13 +48,17 @@ it('shows the persisted image and history immediately after creating a three-sta
   render(<MemoryRouter initialEntries={['/tickets/new']}><App /></MemoryRouter>);
   await screen.findByRole('option', { name: 'LMS' });
   fireEvent.change(screen.getByLabelText(/Tiêu đề sự cố/), { target: { value: created.title } });
+  expect(screen.queryByRole('heading', { name: 'Gợi ý khắc phục' })).toBeNull();
   fireEvent.change(screen.getByLabelText(/Mô tả chi tiết/), { target: { value: created.description } });
   fireEvent.change(screen.getByLabelText(/Danh mục/), { target: { value: '3' } });
   fireEvent.change(document.querySelector('#ticket-attachment'), {
     target: { files: [new File(['synthetic image'], 'acceptance.png', { type: 'image/png' })] },
   });
-  fireEvent.click(screen.getByRole('button', { name: /Gửi yêu cầu/ }));
+  expect(screen.getByRole('heading', { name: 'Gợi ý khắc phục' })).toBeTruthy();
+  expect(apiClient.mock.calls.some(([path, options]) => path === '/tickets' && options?.method === 'POST')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu', exact:true }));
   const dialog = await screen.findByRole('dialog');
+  expect(apiClient.mock.calls.some(([path]) => path === '/copilot/ask')).toBe(false);
   await waitFor(() => expect(within(dialog).getByRole('link', { name: /acceptance.png/ }).getAttribute('href'))
     .toContain('/tickets/42/attachments/7'));
   expect(within(dialog).getByText('Thêm ảnh đính kèm')).toBeTruthy();

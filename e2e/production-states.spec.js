@@ -1,7 +1,4 @@
 import { test, expect } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
-
-const screenshotDir = 'docs/screenshots/acceptance-production';
 const ticket = { id: 1, ticket_code: 'BENCH-0001', title: 'Sự cố kiểm thử trạng thái',
   reporter_id: 1, reporter_name: 'Tài khoản kiểm thử', category_id: 1,
   priority: 'P2', status: 'OPEN', version: 1,
@@ -29,7 +26,7 @@ async function fixture(page, ticketResponse) {
   });
 }
 
-test('production Kanban shows loading before ticket data arrives', async ({ page }) => {
+test('production Kanban shows loading before ticket data arrives', async ({ page }, testInfo) => {
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   await fixture(page, async () => {
@@ -41,14 +38,13 @@ test('production Kanban shows loading before ticket data arrives', async ({ page
     await expect(page.getByRole('status').filter({ hasText: 'Đang tải ticket…' })).toBeVisible();
     await expect(page.locator('.toolbar .muted')).toHaveText('Đang tải…');
     await expect(page.getByText('Chưa có ticket')).toHaveCount(0);
-    await mkdir(screenshotDir, { recursive: true });
-    await page.screenshot({ path: `${screenshotDir}/kanban-loading.png` });
+    await page.screenshot({ path: testInfo.outputPath('kanban-loading.png') });
   } finally { release(); }
   await navigation;
   await expect(page.locator('.ticket-card')).toHaveCount(1);
 });
 
-test('production Kanban reports API failure and recovers on retry', async ({ page }) => {
+test('production Kanban reports API failure and recovers on retry', async ({ page }, testInfo) => {
   let attempts = 0;
   let recovered = false;
   await fixture(page, async () => {
@@ -61,8 +57,7 @@ test('production Kanban reports API failure and recovers on retry', async ({ pag
   await expect(page.locator('.board-state[role="alert"]')).toContainText('Không tải được ticket');
   await expect(page.locator('.toolbar .muted')).toHaveText('Lỗi tải dữ liệu');
   await expect(page.getByText('Chưa có ticket')).toHaveCount(0);
-  await mkdir(screenshotDir, { recursive: true });
-  await page.screenshot({ path: `${screenshotDir}/kanban-error.png` });
+  await page.screenshot({ path: testInfo.outputPath('kanban-error.png') });
   recovered = true;
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(page.locator('.ticket-card')).toHaveCount(1);
@@ -94,7 +89,7 @@ test('production Rules does not show an empty result while loading', async ({ pa
   await expect(page.getByText('quy tắc thử')).toBeVisible();
 });
 
-test('production Dashboard displays an API error and retries successfully', async ({ page }) => {
+test('production Dashboard displays an API error and retries successfully', async ({ page }, testInfo) => {
   let fail = true;
   const report = {
     summary: { total: 0, mttaSeconds: null, mttrSeconds: null, slaEvaluated: 0, slaCompliant: 0,
@@ -132,11 +127,10 @@ test('production Dashboard displays an API error and retries successfully', asyn
   });
   await page.goto('/dashboard');
   await expect(page.getByRole('alert')).toContainText('Số liệu tạm thời không sẵn sàng');
-  await mkdir(screenshotDir, { recursive: true });
-  await page.screenshot({ path: `${screenshotDir}/dashboard-error.png` });
+  await page.screenshot({ path: testInfo.outputPath('dashboard-error.png') });
   fail = false;
   await page.getByRole('button', { name: 'Thử lại' }).click();
-  await expect(page.getByText('Từ tạo ticket đến ACK đầu tiên')).toBeVisible();
+  await expect(page.getByText('Thời gian xử lý trung bình')).toBeVisible();
 });
 
 test('production Login keeps the approved illustration without downloading the retired SupportScene module', async ({ page }) => {
@@ -157,7 +151,7 @@ test('production Login keeps the approved illustration without downloading the r
   expect(sceneRequests).toHaveLength(0);
 });
 
-test('API-connected production Kanban fits the five approved widths', async ({ page }) => {
+test('API-connected production Kanban fits the five approved widths', async ({ page }, testInfo) => {
   await fixture(page, async () => ({ status: 200,
     body: JSON.stringify({ items: [ticket], total: 1, page: 1, pageSize: 30 }) }));
   for (const width of [1440, 1280, 950, 768, 390]) {
@@ -167,8 +161,7 @@ test('API-connected production Kanban fits the five approved widths', async ({ p
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `page overflow at ${width}px`)
       .toBeLessThanOrEqual(width + 2);
   }
-  await mkdir(screenshotDir, { recursive: true });
-  await page.screenshot({ path: `${screenshotDir}/kanban-mobile-390.png`, fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('kanban-mobile-390.png'), fullPage: true });
 });
 
 test('production Kanban filters API tickets by priority with a read-only server query', async ({ page }) => {
@@ -196,6 +189,6 @@ test('production SLA distinguishes approaching deadline from breach', async ({ p
   await fixture(page, async () => ({ status: 200,
     body: JSON.stringify({ items: [near, breached], total: 2, page: 1, pageSize: 30 }) }));
   await page.goto('/kanban');
-  await expect(page.locator('.ticket-card .sla.approaching')).toContainText('Còn');
+  await expect(page.locator('.ticket-card .sla.approaching')).toContainText('Hạn xử lý còn');
   await expect(page.locator('.ticket-card .sla.urgent')).toContainText('Quá hạn');
 });

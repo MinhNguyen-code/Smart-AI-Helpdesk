@@ -12,7 +12,8 @@ export function defaultRoutingDraft(settings) {
 
 export function settingsPayload(settings) {
   return { version: settings.version, auto_assign: settings.auto_assign, max_open_per_agent: Number(settings.max_open_per_agent),
-    units: settings.units.map(({ code, name, is_active, members }) => ({ code, name, is_active, members })),
+    units: settings.units.map(({ code, name, is_active, members }) => ({ code, name, is_active,
+      members: members.map(({ user_id, is_available }) => ({ user_id, is_available })) })),
     routes: settings.routes.map(({ category_id, unit_code, keywords }) => ({ category_id, unit_code,
       keywords: typeof keywords === 'string' ? keywords.split(',').map(word => word.trim()).filter(Boolean) : keywords })),
   };

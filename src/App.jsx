@@ -107,17 +107,25 @@ function Sla({ ticket }) {
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
-  if (ticket.status === 'PENDING_USER') return <span className="sla">Tạm dừng khi chờ phản hồi</span>;
   if (kanbanColumn(ticket.status) === 'RESOLVED') return <span className="sla good"><CheckCircle2 size={13} />{workflowStatus[ticket.status] || 'Đã giải quyết'}</span>;
+  const current = [
+    !ticket.first_response_at && ['phản hồi', Date.parse(ticket.response_deadline_at)],
+    ticket.status !== 'PENDING_USER' && !ticket.resolved_at && ['xử lý', Date.parse(ticket.resolution_deadline_at)],
+  ].filter(item => item && Number.isFinite(item[1])).sort((a,b) => a[1] - b[1])[0];
+  if (current) {
+    const [label, deadline] = current;
+    const count = Math.ceil(Math.abs(deadline - now) / 60000);
+    return <span className={`sla ${deadline <= now ? 'urgent' : count <= 15 ? 'approaching' : ''}`}><Clock3 size={13} />
+      {deadline <= now ? `Quá hạn ${label} ${count} phút` : `Hạn ${label} còn ${count} phút`}
+    </span>;
+  }
+  if (ticket.status === 'PENDING_USER') return <span className="sla">Tạm dừng khi chờ phản hồi</span>;
   if (ticket.resolved_at && Array.isArray(ticket.allowed_actions)) {
     const onTime = ticket.resolution_deadline_at && new Date(ticket.resolved_at) <= new Date(ticket.resolution_deadline_at);
     return <span className={onTime ? 'sla good' : 'sla'}><Clock3 size={13} />
       {onTime ? 'Lần xử lý đầu đúng hạn' : 'Đã ghi nhận lần xử lý đầu'}</span>;
   }
-  if (!ticket.resolution_deadline_at) return <span className="sla"><Clock3 size={13} />Chưa có hạn SLA</span>;
-  const minutes = Math.ceil((new Date(ticket.resolution_deadline_at) - now) / 60000);
-  const state = minutes < 0 ? 'urgent' : minutes <= 15 ? 'approaching' : '';
-  return <span className={'sla ' + state}><Clock3 size={13} />{minutes < 0 ? 'Quá hạn ' + (-minutes) + ' phút' : 'Còn ' + minutes + ' phút'}</span>;
+  return <span className="sla"><Clock3 size={13} />Chưa có hạn SLA đang chạy</span>;
 }
 
 export default function App(){return <ThemeProvider><AppContent/></ThemeProvider>;}
@@ -167,7 +175,7 @@ function AppContent() {
     }
   },[location.key]);
   const listScreen = ['/kanban', '/tickets'].includes(path);
-  const needsTicketList=listScreen||(path==='/'&&user?.role==='ADMIN');
+  const needsTicketList=listScreen||(preview&&path==='/'&&user?.role==='ADMIN');
   const needsReferences=needsTicketList||path==='/tickets/new'||Boolean(selected);
   const toolboxScreen = ['/tools', '/technical-tools'].includes(path);
   const url = value => value + (preview ? `?preview=1${previewRole==='ADMIN'?'':`&role=${previewRole}`}` : '');
@@ -206,7 +214,9 @@ function AppContent() {
     setError('');
     setMenu(false);
     setScope('all');
-    setManagementFilters(location.state?.completed ? {completed:'true'} : location.state?.status ? {status:location.state.status} : {});
+    setManagementFilters(location.state?.completed ? {completed:'true'} : location.state?.status ? {status:location.state.status}
+      : location.state?.unassigned === true ? {unassigned:'true'}
+      : ['soon','overdue'].includes(location.state?.sla) ? {sla:location.state.sla} : {});
   }, [path]);
 
   useEffect(() => {
@@ -505,7 +515,6 @@ function AppContent() {
       menu={menu}
       setMenu={setMenu}
       mutate={mutate}
-      copilotTicketId={selected?.id}
       onOpenTicketById={id => action(async () => setSelected(await apiClient('/tickets/' + id)))}
       onLogout={() => action(async () => {
         if (!preview) await mutate('/auth/logout', 'POST', {});
@@ -529,8 +538,9 @@ function AppContent() {
       )}
 
       {path === '/' && user?.role==='END_USER' && <SupportPortal {...{user,preview,url,mutate}} refreshKey={ticketReload} onOpenTicket={openTicket}/>}
-      {path === '/' && user?.role==='IT_AGENT' && <AgentWorkspace {...{user,preview,url}} refreshKey={ticketReload} onOpenTicket={openTicket}/>}
-      {path === '/' && user?.role==='ADMIN' && (
+      {path === '/' && user?.role==='IT_AGENT' && <AgentWorkspace {...{user,preview,url,Sla}} refreshKey={ticketReload} onOpenTicket={openTicket}/>}
+      {path === '/' && user?.role==='ADMIN' && !preview && <Suspense fallback={<div className="loading" role="status">Đang tải tổng quan…</div>}><RealDashboard overview mutate={mutate}/></Suspense>}
+      {path === '/' && user?.role==='ADMIN' && preview && (
         <Suspense fallback={<div className="loading" role="status">Đang tải tổng quan…</div>}>
           <DashboardOverview
             tickets={visibleTickets}
@@ -549,7 +559,7 @@ function AppContent() {
         </Suspense>
       )}
 
-      {path === '/tickets' && <TicketManagementPage {...{user,preview,categories,agents,url}} tickets={visibleTickets} total={totalTickets} loading={loadingTickets} error={ticketsLoadError}
+      {path === '/tickets' && <TicketManagementPage {...{user,preview,categories,agents,url,Sla}} tickets={visibleTickets} total={totalTickets} loading={loadingTickets} error={ticketsLoadError}
         retry={()=>setTicketReload(n=>n+1)} onOpen={openTicket} filters={managementFilters} onFilterChange={filters=>{setManagementFilters(filters);setTicketPage(1);}}
         units={supportUnits} fiveStates={workflowAvailable} search={search} onSearch={changeSearch} priority={priorityFilter} onPriority={value=>{setPriorityFilter(value);setTicketPage(1);}}
         sort={sort} onSort={value=>{setSort(value);setTicketPage(1);}} page={ticketPage} pages={ticketPages} onPage={setTicketPage}/>}
@@ -597,7 +607,7 @@ function AppContent() {
           </div>
 
           <StaffTicketFilters filters={managementFilters} onChange={filters=>{setManagementFilters(filters);setTicketPage(1);}} categories={categories} units={supportUnits} agents={agents} fiveStates={workflowAvailable}/>
-          <div className="kanban" style={{'--kanban-columns':workflowAvailable?5:3}}>
+          <div className="kanban" style={{'--kanban-columns':3}}>
             {loadingTickets ? (
               <div className="board-state loading" role="status">Đang tải ticket…</div>
             ) : ticketsLoadError ? (
@@ -606,7 +616,7 @@ function AppContent() {
                 <button className="button secondary" onClick={() => setTicketReload(v => v + 1)}>Thử lại</button>
               </div>
             ) : (
-              Object.entries(workflowAvailable ? {OPEN:'Chờ tiếp nhận',IN_PROGRESS:'Đang xử lý',PENDING_USER:'Chờ người dùng',RESOLVED:'Đã giải quyết',CLOSED:'Đã đóng'} : statuses).map(([status, label]) => (
+              Object.entries({OPEN:'Mới',IN_PROGRESS:'Đang xử lý',RESOLVED:'Đã xong'}).map(([status, label]) => (
                 <section
                   key={status}
                   className="kanban-column"
@@ -623,10 +633,10 @@ function AppContent() {
                       {label}
                       <small>({status})</small>
                     </span>
-                    <span className="count">{preview?visibleTickets.filter(t => (workflowAvailable?t.status:kanbanColumn(t.status)) === status).length:Number(columnCounts[status]||0)}</span>
+                    <span className="count">{preview?visibleTickets.filter(t => kanbanColumn(t.status) === status).length:Number(columnCounts[status]||0) + Number(columnCounts[({IN_PROGRESS:'PENDING_USER',RESOLVED:'CLOSED'})[status]]||0)}</span>
                   </header>
 
-                  {visibleTickets.filter(t => (workflowAvailable?t.status:kanbanColumn(t.status)) === status).map(ticket => (
+                  {visibleTickets.filter(t => kanbanColumn(t.status) === status).map(ticket => (
                     <button
                       className={'ticket-card ' + (ticket.priority === 'P1' ? 'critical' : '')}
                       key={ticket.id}
@@ -639,8 +649,6 @@ function AppContent() {
                         <Badge priority={ticket.priority} />
                       </div>
                       <h3>{ticket.title}</h3>
-                      {!['RESOLVED', 'CLOSED'].includes(ticket.status) && Date.parse(ticket.resolution_deadline_at) > Date.now()
-                        && Date.parse(ticket.resolution_deadline_at) <= Date.now() + 15 * 60000 && <small className="sla-queue-warning">Sắp hết SLA</small>}
                       <p>{categories.find(c => c.id === ticket.category_id)?.name || 'Chưa phân loại'}</p>
                       <TicketRoutingInfo ticket={ticket} />
                       {ticket.status === 'PENDING_USER' && <p>{workflowStatus[ticket.status]}</p>}
@@ -653,7 +661,7 @@ function AppContent() {
                       </footer>
                     </button>
                   ))}
-                  {!visibleTickets.some(t => (workflowAvailable?t.status:kanbanColumn(t.status)) === status) && <div className="empty">Chưa có ticket</div>}
+                  {!visibleTickets.some(t => kanbanColumn(t.status) === status) && <div className="empty">Chưa có ticket</div>}
                 </section>
               ))
             )}
@@ -682,13 +690,14 @@ function AppContent() {
           automaticCategory={!preview && routingAvailable}
           initialCopilotPrompt={location.state?.copilotPrompt}
           useToolboxDraft={location.state?.toolboxReportDraft===true}
+          requestSelfHelp={!preview && user?.role === 'END_USER' ? mutate : undefined}
           onCancel={() => navigate(url('/tickets'))}
           onSubmit={(data, file) => action(async () => {
             const ticket = preview
               ? { ...data, id: Date.now(), ticket_code: 'DEMO-' + (tickets.length + 1), priority: data.impact === 'organization' ? 'P1' : 'P3', status: 'OPEN', reporter: 'Bạn', comments: [], version: 1 }
               : await mutate('/tickets', 'POST', data);
             setTickets(current => [ticket, ...current.filter(item => item.id !== ticket.id)]);
-            let message = preview ? 'Đã thêm ticket vào phiên xem mẫu.' : 'Đã gửi yêu cầu hỗ trợ.';
+            let message = preview ? 'Đã thêm ticket vào phiên xem mẫu.' : `Đã gửi ${ticket.ticket_code}. Theo dõi phản hồi và tiến độ trong Yêu cầu của tôi.`;
             if (file && !preview) {
               try {
                 await mutateFile('/tickets/' + ticket.id + '/attachments', file, Array.isArray(ticket.allowed_actions) ? { version: ticket.version } : {});
@@ -708,8 +717,8 @@ function AppContent() {
       {path === '/rules' && admin && <Suspense fallback={<div className="loading" role="status">Đang tải trang quy tắc…</div>}><RulesPage preview={preview} mutate={mutate} /></Suspense>}
       {path === '/users' && admin && <Suspense fallback={<div className="loading" role="status">Đang tải trang người dùng…</div>}><UsersPage preview={preview} mutate={mutate} selfId={user?.id} /></Suspense>}
       {path === '/routing' && admin && <><Suspense fallback={<div className="loading" role="status">Đang tải phân tuyến…</div>}><RoutingPage preview={preview} mutate={mutate} /></Suspense><TeamChannelAdmin mutate={mutate} preview={preview}/></>}
-      {path === '/dashboard' && admin && <Suspense fallback={<div className="loading">Đang tải báo cáo…</div>}>{preview ? <PreviewDashboard preview /> : <RealDashboard />}</Suspense>}
-      {path === '/chat' && <Suspense fallback={<div className="loading" role="status">Đang tải hội thoại…</div>}><InternalChatPage key={user?.id || 'preview'} user={user} preview={preview} mutate={mutate} onOpenTicket={openTicket} /></Suspense>}
+      {path === '/dashboard' && admin && <Suspense fallback={<div className="loading">Đang tải báo cáo…</div>}>{preview ? <PreviewDashboard preview /> : <RealDashboard mutate={mutate} />}</Suspense>}
+      {path === '/chat' && <Suspense fallback={<div className="loading" role="status">Đang tải hội thoại…</div>}><InternalChatPage key={user ? `${user.id}:${user.role}` : 'preview'} user={user} preview={preview} query={location.search} mutate={mutate} onOpenTicket={openTicket} /></Suspense>}
       {path === '/profile' && <ProfilePage user={user || { full_name: 'Người dùng', role: 'ADMIN' }} />}
       {path === '/assistant' && <div className="support-portal copilot-portal"><SmartCopilotWidget key={user?.id+':'+user?.role} embedded {...{user,preview,url}} onOpenTicketById={id=>action(async()=>setSelected(await apiClient('/tickets/'+id)))}/></div>}
       {path === '/guides' && <Suspense fallback={<div role="status" className="loading">Đang tải kho tri thức…</div>}><SupportGuides {...{user,preview,mutate}}/></Suspense>}

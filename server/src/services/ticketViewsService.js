@@ -43,9 +43,18 @@ export async function getOwnSupportPortal(user,database=db){
 }
 export async function getAgentWorkspace(user,database=db){
   if(user.role!=='IT_AGENT')fail(403,'Không gian dành cho kỹ thuật viên.');
+  const activeQueue=buildAuthorizedTicketQuery(database,user)
+    .whereIn('status',['OPEN','IN_PROGRESS','PENDING_USER'])
+    .where(scope=>scope.where('assignee_id',user.id).orWhere(unassigned=>unassigned.whereNull('assignee_id')
+      .where(team=>team.whereNull('owner_unit_id').orWhereIn('owner_unit_id',database('support_unit_memberships as member')
+        .join('support_units as unit','unit.id','member.unit_id').where({'member.user_id':user.id,'unit.is_active':true}).select('unit.id')))));
   const [counts,recent,teams]=await Promise.all([
     buildAuthorizedTicketQuery(database,user).where('assignee_id',user.id).select('status').count('* as count').groupBy('status'),
-    buildAuthorizedTicketQuery(database,user).where('assignee_id',user.id).select('id','ticket_code','title','status','priority').orderBy('updated_at','desc').limit(8),
+    activeQueue.select('id','ticket_code','title','status','priority','assignee_id','first_response_at','response_deadline_at','resolved_at','resolution_deadline_at')
+      .orderByRaw(`LEAST(
+        COALESCE(CASE WHEN first_response_at IS NULL THEN response_deadline_at END, '9999-12-31'),
+        COALESCE(CASE WHEN status <> 'PENDING_USER' AND resolved_at IS NULL THEN resolution_deadline_at END, '9999-12-31')
+      ) ASC`).orderBy('priority','asc').orderBy('created_at','asc').orderBy('id','asc').limit(12),
     database('support_unit_memberships as m').join('support_units as u','u.id','m.unit_id').where({'m.user_id':user.id,'u.is_active':true}).select('u.id','u.name'),
   ]);
   return{counts:Object.fromEntries(counts.map(row=>[row.status,Number(row.count)])),recent,teams};

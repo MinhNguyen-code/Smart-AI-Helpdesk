@@ -56,7 +56,7 @@ export async function updateSlaPolicy(
 }
 
 export async function runSlaCheck(database = db, afterId = 0, now = new Date()) {
-  const tickets = await listSlaCandidateIdsPage(afterId, 100, database);
+  const tickets = await listSlaCandidateIdsPage(afterId, 100, database, now);
   let notified = 0;
   for (const candidate of tickets) {
     notified += await database.transaction(async trx => {
